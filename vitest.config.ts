@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
@@ -11,6 +11,7 @@ export default defineConfig({
         test: {
           name: 'frontend',
           include: ['src/**/*.test.{ts,tsx}'],
+          exclude: [...configDefaults.exclude, '**/._*'],
           environment: 'jsdom',
           globals: true,
           setupFiles: ['src/__tests__/setup.ts'],
@@ -20,6 +21,7 @@ export default defineConfig({
         test: {
           name: 'backend',
           include: ['tests/**/*.test.ts'],
+          exclude: [...configDefaults.exclude, '**/._*'],
           environment: 'node',
           globals: true,
           setupFiles: ['tests/setup.ts'],

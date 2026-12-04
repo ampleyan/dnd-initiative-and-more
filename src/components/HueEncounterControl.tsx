@@ -15,33 +15,63 @@ interface HueEncounterControlProps {
 export const HueEncounterControl: React.FC<HueEncounterControlProps> = ({ enabled, preset, onPresetChange }) => {
   const [open, setOpen] = useState(false);
   const [scenes, setScenes] = useState<HueScene[]>(DEFAULT_HUE_SCENES);
+  const [scenesReady, setScenesReady] = useState(false);
   const [applying, setApplying] = useState<string | null>(null);
   const [applied, setApplied] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const manualAttempt = useRef(0);
   const appliedPresetRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!enabled) return;
-    api.hue.getConfig().then(config => setScenes(normalizeHueScenes(config.scenes))).catch(() => {});
+    if (!enabled) {
+      setScenesReady(false);
+      return;
+    }
+    let current = true;
+    api.hue.getConfig().then(config => {
+      if (current) setScenes(normalizeHueScenes(config.scenes));
+    }).catch(() => {}).finally(() => {
+      if (current) setScenesReady(true);
+    });
+    return () => { current = false; };
   }, [enabled]);
 
   useEffect(() => {
     const selected = scenes.find(item => item.id === preset);
-    if (!enabled || !selected || appliedPresetRef.current === preset) return;
+    if (!enabled || !scenesReady || !selected || appliedPresetRef.current === preset) return;
     appliedPresetRef.current = preset ?? null;
-    api.hue.setSceneColor({ colors: selected.colors, hueEnabled: true }).catch(() => {});
-  }, [enabled, preset, scenes]);
+    let current = true;
+    const attempt = manualAttempt.current;
+    setError(null);
+    api.hue.setSceneColor({ colors: selected.colors, hueEnabled: true }).then(result => {
+      if (current && attempt === manualAttempt.current && result.skipped) setError('Select target lights in Settings before applying a scene.');
+    }).catch(() => {
+      if (current && attempt === manualAttempt.current) setError('Couldn’t apply the saved lighting scene.');
+    });
+    return () => { current = false; };
+  }, [enabled, preset, scenes, scenesReady]);
 
   if (!enabled) return null;
 
   const applyPreset = async (selectedScene: HueScene) => {
+    manualAttempt.current += 1;
     setApplying(selectedScene.id);
     setApplied(null);
+    setError(null);
     try {
-      await api.hue.setSceneColor({ colors: selectedScene.colors, hueEnabled: true });
+      const result = await api.hue.setSceneColor({ colors: selectedScene.colors, hueEnabled: true });
+      if (result.skipped) {
+        setError('Select target lights in Settings before applying a scene.');
+        return false;
+      }
       appliedPresetRef.current = selectedScene.id;
       setApplied(selectedScene.id);
       await onPresetChange?.(selectedScene.id);
       setOpen(false);
+      return true;
+    } catch {
+      setError('Couldn’t apply the lighting scene. Check the selected lights and try again.');
+      return false;
     } finally {
       setApplying(null);
     }
@@ -52,8 +82,7 @@ export const HueEncounterControl: React.FC<HueEncounterControlProps> = ({ enable
     try {
       await api.hue.saveConfig({ scenes: [...scenes, scene] });
       setScenes(current => [...current, scene]);
-      await applyPreset(scene);
-      return true;
+      return await applyPreset(scene);
     } catch {
       return false;
     }
@@ -63,6 +92,7 @@ export const HueEncounterControl: React.FC<HueEncounterControlProps> = ({ enable
     <button onClick={() => setOpen(true)} title="Hue scene control" aria-label="Hue scene control" aria-expanded={open} className="flex items-center gap-1.5 rounded-lg border border-outline/20 px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-outline transition-colors hover:text-on-surface">
       <Lightbulb className="h-3.5 w-3.5" /><span className="hidden sm:inline">Hue</span>
     </button>
-    {open && <HueSceneModal scenes={scenes} currentSceneId={preset} applying={applying} applied={applied} onApply={applyPreset} onSaveImage={saveImageScene} onClose={() => setOpen(false)} />}
+    {error && !open && <p role="status" className="text-xs text-amber-300">{error}</p>}
+    {open && <HueSceneModal error={error} scenes={scenes} currentSceneId={preset} applying={applying} applied={applied} onApply={applyPreset} onSaveImage={saveImageScene} onClose={() => setOpen(false)} />}
   </>;
 };

@@ -74,10 +74,9 @@ function FeatureCard({ feature }: { feature: ClassFeature }) {
               className="overflow-hidden"
             >
               <div className="pt-4 mt-4 border-t border-outline-variant/10">
-                <div 
-                  className="prose-desc text-xs text-on-surface-variant leading-relaxed space-y-2"
-                  dangerouslySetInnerHTML={{ __html: feature.description.replace(/\n/g, '<br/>') }}
-                />
+                <div className="prose-desc whitespace-pre-wrap text-xs text-on-surface-variant leading-relaxed">
+                  {feature.description}
+                </div>
                 
                 <div className="mt-4 pt-4 border-t border-outline-variant/5 flex items-center justify-between text-[10px]">
                   <span className="text-outline/40 font-mono italic">{feature.className} Feature</span>
@@ -128,7 +127,7 @@ export const AbilitiesScreen: React.FC<AbilitiesScreenProps> = ({ features }) =>
       const q = search.toLowerCase();
       result = result.filter(f => 
         f.name.toLowerCase().includes(q) || 
-        f.description.toLowerCase().includes(q) ||
+        (f.description ?? '').toLowerCase().includes(q) ||
         f.className.toLowerCase().includes(q)
       );
     }

@@ -53,8 +53,15 @@ export function createLightsRouter(getSetting: GetSetting, setSetting: SetSettin
     if (!bridgeIp || !username) throw new Error('Hue not configured');
     const opts: RequestInit = { method, headers: { 'Content-Type': 'application/json' } };
     if (body) opts.body = JSON.stringify(body);
-    const res = await fetch(`http://${bridgeIp}/api/${username}${urlPath}`, opts);
-    return res.json();
+    const res = await fetch(`http://${bridgeIp}/api/${username}${urlPath}`, {
+      ...opts, signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw new Error('Hue Bridge request failed');
+    const data = await res.json();
+    if (Array.isArray(data) && data.some(entry => entry?.error)) {
+      throw new Error('Hue Bridge rejected the light request');
+    }
+    return data;
   }
 
   async function haRequest(method: string, urlPath: string, body?: any) {
@@ -159,7 +166,7 @@ export function createLightsRouter(getSetting: GetSetting, setSetting: SetSettin
       const states = await haRequest('GET', '/api/states');
       res.json(states.filter((s: any) => s.entity_id.startsWith('light.')));
     } catch {
-      res.json([]);
+      res.status(502).json({ error: 'Could not load lights from Home Assistant' });
     }
   });
 
@@ -272,20 +279,28 @@ export function createLightsRouter(getSetting: GetSetting, setSetting: SetSettin
         const hex = colors[index % colors.length];
         const { hue, sat } = hexToHS(hex);
         const state = { on: true, hue, sat, bri: Math.round(bri * briScale), transitiontime: 60 };
-        if (index === 0) setSetting('hue_restore_state', JSON.stringify({ ...state, alert: 'none' }));
-        return hueRequest('PUT', `/lights/${id}/state`, state).catch(() => {});
+        return hueRequest('PUT', `/lights/${id}/state`, state);
       });
 
       let haPromise = Promise.resolve<any>(undefined);
       if (targetHaLights.length) {
         const hex = colors[0];
         const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
-        haPromise = haRequest('POST', '/api/services/light/turn_on', { entity_id: targetHaLights, rgb_color: [r, g, b], brightness: Math.round(bri * briScale), transition: 6 }).catch(console.error);
+        haPromise = haRequest('POST', '/api/services/light/turn_on', { entity_id: targetHaLights, rgb_color: [r, g, b], brightness: Math.round(bri * briScale), transition: 6 });
       }
 
-      await Promise.all([...huePromises, haPromise]);
+      const results = await Promise.allSettled([...huePromises, haPromise]);
+      if (results.some(result => result.status === 'rejected')) {
+        return res.status(502).json({ error: 'Could not apply the scene to all selected lights' });
+      }
+      const restoreColor = hexToHS(colors[0]);
+      setSetting('hue_restore_state', JSON.stringify({
+        ...restoreColor, on: true, bri, alert: 'none', transitiontime: 60,
+      }));
       res.json({ ok: true });
-    } catch (e: any) { res.status(502).json({ error: e.message }); }
+    } catch {
+      res.status(502).json({ error: 'Could not apply the lighting scene' });
+    }
   });
 
   router.post('/hue/flash', async (req, res) => {
@@ -313,12 +328,12 @@ export function createLightsRouter(getSetting: GetSetting, setSetting: SetSettin
           { hue: 12750, sat: 240, bri: Math.round(220 * briScale), alert: 'select',  transitiontime: 8  },
         ];
         await Promise.all(targetLights.map(id => hueRequest('PUT', `/lights/${id}/state`, phases[0])));
-        setTimeout(async () => { await Promise.all(targetLights.map(id => hueRequest('PUT', `/lights/${id}/state`, phases[1]))); }, 5000);
-        setTimeout(async () => { await Promise.all(targetLights.map(id => hueRequest('PUT', `/lights/${id}/state`, phases[2]))); }, 8000);
+        setTimeout(async () => { await Promise.all(targetLights.map(id => hueRequest('PUT', `/lights/${id}/state`, phases[1]))).catch(() => console.error('Hue light follow-up failed')); }, 5000);
+        setTimeout(async () => { await Promise.all(targetLights.map(id => hueRequest('PUT', `/lights/${id}/state`, phases[2]))).catch(() => console.error('Hue light follow-up failed')); }, 8000);
         setTimeout(async () => {
           const restore = getRestoreEffect();
           const restoreState = { hue: restore.hue, sat: restore.sat, bri: Math.round(restore.bri * briScale), transitiontime: restore.transitiontime };
-          await Promise.all(targetLights.map(id => hueRequest('PUT', `/lights/${id}/state`, restoreState)));
+          await Promise.all(targetLights.map(id => hueRequest('PUT', `/lights/${id}/state`, restoreState))).catch(() => console.error('Hue light follow-up failed'));
         }, 15000);
       } else {
         await Promise.all(targetLights.map(id => hueRequest('PUT', `/lights/${id}/state`, state)));
@@ -326,7 +341,7 @@ export function createLightsRouter(getSetting: GetSetting, setSetting: SetSettin
           setTimeout(async () => {
             const restore = getRestoreEffect();
             const restoreState = { hue: restore.hue, sat: restore.sat, bri: Math.round(restore.bri * briScale), transitiontime: restore.transitiontime };
-            await Promise.all(targetLights.map(id => hueRequest('PUT', `/lights/${id}/state`, restoreState)));
+            await Promise.all(targetLights.map(id => hueRequest('PUT', `/lights/${id}/state`, restoreState))).catch(() => console.error('Hue light follow-up failed'));
           }, 3000);
         }
       }

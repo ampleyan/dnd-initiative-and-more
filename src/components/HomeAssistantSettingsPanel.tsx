@@ -27,6 +27,7 @@ export const HomeAssistantSettingsPanel: React.FC<HomeAssistantSettingsPanelProp
   const [lights, setLights] = useState<HaLight[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [connectionVerified, setConnectionVerified] = useState(false);
   const [connectionError, setConnectionError] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [tokenInput, setTokenInput] = useState('');
@@ -51,10 +52,12 @@ export const HomeAssistantSettingsPanel: React.FC<HomeAssistantSettingsPanelProp
 
   const fetchLights = useCallback(async () => {
     setLoading(true);
+    setConnectionVerified(false);
     try {
       const data = await api.ha.getLights();
       if (Array.isArray(data)) {
         setLights(data as HaLight[]);
+        setConnectionVerified(true);
         setConnectionError(false);
       } else {
         setLights([]);
@@ -62,6 +65,7 @@ export const HomeAssistantSettingsPanel: React.FC<HomeAssistantSettingsPanelProp
       }
     } catch (e) {
       console.error('Failed to fetch HA lights', e);
+      setLights([]);
       setLights([]);
       setConnectionError(true);
     } finally {
@@ -72,9 +76,9 @@ export const HomeAssistantSettingsPanel: React.FC<HomeAssistantSettingsPanelProp
   const isConfigured = !!config?.url && !!config?.token;
   const connectionStatus = connectionError
     ? { label: 'Unavailable', action: 'Review the connection details and refresh.', className: 'border-red-400/20 bg-red-400/10 text-red-300' }
-    : isConfigured
+    : connectionVerified
       ? { label: 'Connected', action: 'Choose the lights to use at your table.', className: 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300' }
-      : { label: 'Needs setup', action: 'Add the instance URL and access token, then connect.', className: 'border-amber-400/20 bg-amber-400/10 text-amber-200' };
+      : { label: isConfigured ? 'Checking connection' : 'Needs setup', action: isConfigured ? 'Fetching lights from Home Assistant.' : 'Add the instance URL and access token, then connect.', className: 'border-amber-400/20 bg-amber-400/10 text-amber-200' };
 
   useEffect(() => {
     if (isConfigured) fetchLights();
@@ -107,7 +111,7 @@ export const HomeAssistantSettingsPanel: React.FC<HomeAssistantSettingsPanelProp
 
   const statusDot = connectionError
     ? 'bg-red-400'
-    : isConfigured
+    : connectionVerified
       ? 'bg-emerald-400'
       : 'bg-amber-400/60';
 
