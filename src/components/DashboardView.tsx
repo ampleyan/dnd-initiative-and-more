@@ -64,7 +64,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     : '—';
   const currentEncounter = savedEncounters.find(encounter => encounter.id === currentEncounterId);
   const lastPrepNote = currentEncounter?.notes?.general || latestEncounter?.notes?.general || lastSession?.notes;
-  const nextEncounter = isEncounterActive ? encounterName : upcomingSession?.name || latestEncounter?.name;
+  const preparedEncounters = savedEncounters.filter(encounter =>
+    encounter.id !== currentEncounterId && !encounter.isEncounterActive && !encounter.completedAt && !encounter.showSummary
+  );
+  const nextEncounter = (
+    (upcomingSession && preparedEncounters.find(encounter => encounter.sessionId === upcomingSession.id))
+    || preparedEncounters.find(encounter => encounter.campaignId === activeCampaign?.id)
+    || preparedEncounters[0]
+  )?.name;
   const musicStatus = hasAmbientMusic && !isMusicPaused ? 'Ambient music playing' : activeSoundCount > 0 ? `${activeSoundCount} sound${activeSoundCount === 1 ? '' : 's'} playing` : 'Music idle';
   const readiness = [
     { label: 'Campaign selected', ready: Boolean(activeCampaign) },
@@ -106,8 +113,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs uppercase tracking-widest text-primary font-bold">Tonight's session</p>
-            <h2 className="font-headline font-bold text-2xl text-on-surface mt-1">{isEncounterActive ? encounterName : nextEncounter ?? 'Prepare the next encounter'}</h2>
-            <p className="text-sm text-outline mt-1">{isEncounterActive ? `Round ${currentRound} is in progress.` : nextEncounter ? 'Ready when the table is.' : 'Create an encounter to get started.'}</p>
+            <h2 className="font-headline font-bold text-2xl text-on-surface mt-1">{isEncounterActive ? encounterName : latestEncounter?.name ?? upcomingSession?.name ?? 'Prepare the next encounter'}</h2>
+            <p className="text-sm text-outline mt-1">{isEncounterActive ? `Round ${currentRound} is in progress.` : (latestEncounter || upcomingSession) ? 'Ready when the table is.' : 'Create an encounter to get started.'}</p>
           </div>
           <button onClick={primaryAction} aria-label={primaryActionLabel} className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary text-on-primary rounded-xl font-bold text-xs uppercase tracking-widest shrink-0 hover:bg-primary/90 transition-colors">
             <Play className="w-3.5 h-3.5" fill="currentColor" />

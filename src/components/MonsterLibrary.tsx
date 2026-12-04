@@ -246,6 +246,11 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
   const [selectedMonster, setSelectedMonster] = useState<MonsterTemplate | null>(null);
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [collectionFilter, setCollectionFilter] = useState<CollectionFilter>('players');
+  const [playerSearch, setPlayerSearch] = useState('');
+  const viewingPlayers = collectionFilter === 'players';
+  const playerQuery = playerSearch.trim().toLowerCase();
+  const displayedPlayers = players.filter(player => player.name.toLowerCase().includes(playerQuery));
+
   const [sortBy, setSortBy] = useState<SortBy>('name');
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
   const [editForm, setEditForm] = useState<any>({});
@@ -397,14 +402,16 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-outline" />
             <input
               type="text"
-              placeholder="Search monsters..."
-              value={monsterFilter.filters.search}
-              onChange={e => monsterFilter.setSearch(e.target.value)}
+              placeholder={viewingPlayers ? 'Search players...' : 'Search monsters...'}
+              aria-label={viewingPlayers ? 'Search players' : 'Search monsters'}
+              value={viewingPlayers ? playerSearch : monsterFilter.filters.search}
+              onChange={e => viewingPlayers ? setPlayerSearch(e.target.value) : monsterFilter.setSearch(e.target.value)}
               className="w-full pl-9 pr-3 py-2 bg-surface-container-high border border-outline-variant/20 rounded-lg text-sm text-on-surface placeholder:text-outline focus:outline-none focus:border-primary/50 transition-colors"
             />
-            {monsterFilter.filters.search && (
+            {(viewingPlayers ? playerSearch : monsterFilter.filters.search) && (
               <button
-                onClick={() => monsterFilter.setSearch('')}
+                aria-label="Clear search"
+                onClick={() => viewingPlayers ? setPlayerSearch('') : monsterFilter.setSearch('')}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface"
               >
                 <X className="w-3.5 h-3.5" />
@@ -412,6 +419,7 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
             )}
           </div>
 
+          {!viewingPlayers && <>
           <MultiSelect
             label="Type"
             options={monsterFilter.availableTypes}
@@ -472,7 +480,8 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
             </button>
           )}
 
-          {monsters.length > 0 && (
+          </>}
+          {!viewingPlayers && monsters.length > 0 && (
             confirmDeleteAll ? (
               <div className="flex items-center gap-2 ml-auto pl-3 border-l border-outline-variant/20">
                 <span className="text-xs text-red-400">Delete all {monsters.length}?</span>
@@ -503,7 +512,7 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
         </div>
 
         {/* Expanded filters */}
-        {showFilters && (
+        {!viewingPlayers && showFilters && (
           <div className="relative z-10 px-4 py-3 border-b border-outline-variant/10 bg-surface-container flex flex-wrap gap-4 items-center flex-shrink-0">
             <div className="flex items-center gap-3">
               <span className="text-xs font-bold text-outline">CR Range</span>
@@ -586,7 +595,7 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
         <div className="px-4 py-2 flex-shrink-0">
           {collectionFilter === 'players' ? (
             <p className="text-[10px] text-outline font-bold uppercase tracking-widest">
-              {players.length} players
+              {displayedPlayers.length} players
             </p>
           ) : (
             <p className="text-[10px] text-outline font-bold uppercase tracking-widest">
@@ -600,14 +609,14 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
         {/* Grid */}
         <div className="flex-1 overflow-y-auto p-4">
           {collectionFilter === 'players' ? (
-            players.length === 0 ? (
+            displayedPlayers.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-48 text-outline">
-                <p className="font-bold text-sm">No players yet</p>
-                <p className="text-xs mt-1">Import players from D&amp;D Beyond in the Import tab</p>
+                <p className="font-bold text-sm">{playerQuery ? 'No matching players' : 'No players yet'}</p>
+                {!playerQuery && <p className="text-xs mt-1">Import players from D&amp;D Beyond in the Import tab</p>}
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3">
-                {players.map(player => (
+                {displayedPlayers.map(player => (
                   <div key={player.id} className="group rounded-xl overflow-hidden bg-surface-container-low border border-outline-variant/10 hover:border-primary/30 transition-all duration-200">
                     <div className="relative h-40 overflow-hidden">
                       <AvatarImg src={player.avatar} name={player.name} className="w-full h-full group-hover:scale-105 transition-transform duration-500 text-4xl" />

@@ -40,6 +40,8 @@ export function useAppState() {
   const [spells, setSpells] = useState<Spell[]>([]);
   const [classFeatures, setClassFeatures] = useState<ClassFeature[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [campaignsLoading, setCampaignsLoading] = useState(true);
+  const [classFeaturesStatus, setClassFeaturesStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -144,6 +146,11 @@ export function useAppState() {
   }, [combatants]);
 
   const fetchData = useCallback(async () => {
+    setClassFeaturesStatus('loading');
+    void api.classFeatures.list().then(features => {
+      setClassFeatures(features);
+      setClassFeaturesStatus('ready');
+    }).catch(() => setClassFeaturesStatus('error'));
     try {
       const [encounterList, monsterList, playerList, spellList, campaignList] = await Promise.all([
         api.encounters.list(),
@@ -161,6 +168,8 @@ export function useAppState() {
       const message = e instanceof ApiError ? e.message : 'Failed to load app data';
       showError(message);
       setMonsters(MONSTER_LIBRARY);
+    } finally {
+      setCampaignsLoading(false);
     }
   }, [showError]);
 
@@ -564,7 +573,7 @@ export function useAppState() {
     activeCampaignId, setActiveCampaignId,
     sessions, setSessions,
     activeSessionId, setActiveSessionId,
-    classFeatures,
+    classFeatures, classFeaturesStatus, campaignsLoading,
     fetchData,
     fetchEncounterData,
     loadingEncounterId,

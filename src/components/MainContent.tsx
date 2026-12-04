@@ -218,6 +218,8 @@ interface MainContentProps {
   onLogout?: () => void;
   campaigns?: Campaign[];
   activeCampaignId?: string | null;
+  campaignsLoading?: boolean;
+  classFeaturesStatus?: 'loading' | 'ready' | 'error';
   sessions?: Session[];
   onSelectCampaign?: (id: string) => void;
   onBackToCampaigns?: () => void;
@@ -387,6 +389,8 @@ export const MainContent: React.FC<MainContentProps> = ({
   onToggleHueTarget,
   campaigns,
   activeCampaignId,
+  campaignsLoading,
+  classFeaturesStatus,
   sessions,
   onSelectCampaign,
   onBackToCampaigns,
@@ -438,6 +442,7 @@ export const MainContent: React.FC<MainContentProps> = ({
   activeYoutubeUrl,
   isMusicPaused,
 }) => {
+  const selectedCampaign = campaigns?.find(c => c.id === activeCampaignId);
   const currentEncounter = savedEncounters?.find((e: any) => e.id === currentEncounterId);
   const dmNotes = currentEncounter?.description;
   const { showError } = useToast();
@@ -1338,7 +1343,9 @@ export const MainContent: React.FC<MainContentProps> = ({
           )}
 
           {activeTab === 'abilities' && (
-            <AbilitiesScreen features={classFeatures ?? []} />
+            classFeaturesStatus === 'loading' ? <p role="status">Loading class features…</p>
+              : classFeaturesStatus === 'error' ? <p role="alert">Couldn’t load class features. Reload to try again.</p>
+              : <AbilitiesScreen features={classFeatures ?? []} />
           )}
 
 
@@ -1499,9 +1506,17 @@ export const MainContent: React.FC<MainContentProps> = ({
             />
           )}
 
-          {activeTab === 'campaigns' && !!activeCampaignId && (
+          {activeTab === 'campaigns' && activeCampaignId && !selectedCampaign && (
+            campaignsLoading ? <p role="status">Loading campaign…</p> : (
+              <div role="status">
+                <p>Campaign unavailable.</p>
+                <button onClick={onBackToCampaigns} className="text-primary underline">Back to campaigns</button>
+              </div>
+            )
+          )}
+          {activeTab === 'campaigns' && selectedCampaign && (
             <SessionView
-              campaign={(campaigns ?? []).find(c => c.id === activeCampaignId)!}
+              campaign={selectedCampaign}
               sessions={sessions ?? []}
               players={players}
               allEncounters={savedEncounters}

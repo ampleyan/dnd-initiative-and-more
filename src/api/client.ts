@@ -220,6 +220,7 @@ export const db = {
 // ── Class features ────────────────────────────────────────────────────────────
 
 export const classFeatures = {
+  list: () => get<ClassFeature[]>('/api/class-features'),
   bulkCreate: (features: ClassFeature[]) => post<{ success: boolean }>('/api/class-features/bulk', features),
 };
 
@@ -244,7 +245,7 @@ export const hue = {
   pair:          (bridgeIp: string) => post<{ username: string }>('/api/hue/pair', { bridgeIp }),
   saveConfig:    (data: Record<string, unknown>) => post<{ success: boolean }>('/api/hue/config', data),
   flash:         (data: Record<string, unknown>) => post<{ success: boolean }>('/api/hue/flash', data),
-  setSceneColor: (data: Record<string, unknown>) => post<{ success: boolean }>('/api/hue/scene-color', data),
+  setSceneColor: (data: Record<string, unknown>) => post<{ ok: boolean; skipped?: string }>('/api/hue/scene-color', data),
 };
 
 // ── Home Assistant ────────────────────────────────────────────────────────────
