@@ -9,6 +9,7 @@ import { createServer } from 'http';
 import { Server } from 'socket.io';
 
 import { initDatabase } from './db/init.ts';
+import { SESSION_MAX_AGE, SqliteSessionStore } from './db/sessionStore.ts';
 import { createMiddleware, isLocalNetwork, lanAuthBypassEnabled } from './routes/middleware.ts';
 import { createPreferencesRouter, createSettingsHelpers } from './routes/settings.ts';
 import { createSeedFunctions } from './routes/seed.ts';
@@ -63,9 +64,11 @@ async function startServer() {
     secret: process.env.SESSION_SECRET ?? (process.env.NODE_ENV === 'production'
       ? (() => { throw new Error('SESSION_SECRET env var is required in production'); })()
       : 'dev-only-insecure-secret'),
+    store: dbAvailable ? new SqliteSessionStore(db) : undefined,
     resave: false,
     saveUninitialized: false,
-    cookie: { httpOnly: true, maxAge: 7 * 24 * 60 * 60 * 1000 },
+    rolling: true,
+    cookie: { httpOnly: true, maxAge: SESSION_MAX_AGE },
   });
   app.use(sessionMiddleware);
   io.engine.use(sessionMiddleware);
