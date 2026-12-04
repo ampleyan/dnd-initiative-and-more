@@ -101,6 +101,19 @@ describe('POST /api/auth/login', () => {
 });
 
 describe('GET /api/auth/me', () => {
+  it('requires a real session on local proxy connections when LAN bypass is disabled', async () => {
+    vi.stubEnv('DISABLE_LAN_AUTH_BYPASS', 'true');
+    try {
+      expect((await request.get('/api/auth/me')).status).toBe(401);
+      const agent = await loginAdmin();
+      const session = await agent.get('/api/auth/me');
+      expect(session.status).toBe(200);
+      expect(session.body.username).toBe('admin');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('returns current user when logged in via session', async () => {
     const agent = await loginAdmin();
     const res = await agent.get('/api/auth/me');
