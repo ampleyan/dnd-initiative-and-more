@@ -619,7 +619,7 @@ export const MainContent: React.FC<MainContentProps> = ({
           {activeTab === 'encounters' && currentEncounterId && (
             <>
             <div className="space-y-3">
-              <div className={`flex items-center justify-between mb-3 gap-2 sm:gap-4 flex-wrap${isEncounterActive ? ' hidden md:flex' : ''}`}>
+              <div className="flex items-center justify-between mb-3 gap-2 sm:gap-4 flex-wrap">
                 <div className="flex items-center gap-3">
                   <button
                     onClick={() => { setActiveTab('encounters'); handleNewEncounter(); }}
@@ -645,24 +645,6 @@ export const MainContent: React.FC<MainContentProps> = ({
                   <p className="text-outline text-sm">Round {currentRound}</p>
                 </div>
                 <div className="flex gap-2 flex-wrap items-center">
-                  {isEncounterActive && (
-                    <>
-                      <button
-                        onClick={handlePrevTurn}
-                        className="px-3 py-2 bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-lg font-bold text-sm transition-colors flex items-center gap-1.5"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                        Prev
-                      </button>
-                      <button
-                        onClick={handleNextTurn}
-                        className="px-3 py-2 bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-lg font-bold text-sm transition-colors flex items-center gap-1.5"
-                      >
-                        Next
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
                   {!isEncounterActive && (
                     <button
                       onClick={() => setIsInitiativeModalOpen(true)}
@@ -1212,34 +1194,6 @@ export const MainContent: React.FC<MainContentProps> = ({
                   );
                 })()}
               </div>
-              {isEncounterActive && (
-                <div className="sticky bottom-0 z-10 pt-2 pb-1">
-                  <div className="flex items-center gap-2 p-1.5 bg-[#0d0f14]/95 backdrop-blur border border-white/8 rounded-2xl shadow-xl">
-                    <button
-                      onClick={handlePrevTurn}
-                      className="flex items-center gap-1.5 px-3 py-2 bg-surface-container-high hover:bg-surface-container-highest text-on-surface/70 hover:text-on-surface rounded-xl font-bold text-sm transition-colors"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                      Prev
-                    </button>
-                    <button
-                      onClick={() => setIsEndConfirmOpen(true)}
-                      className="flex items-center justify-center gap-2 px-3 py-2 bg-red-600/15 hover:bg-red-600/25 text-red-400 border border-red-600/20 rounded-xl font-bold text-sm transition-colors"
-                    >
-                      <Square className="w-3.5 h-3.5 fill-current" />
-                      End Combat
-                    </button>
-                    <button
-                      onClick={handleNextTurn}
-                      className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-primary text-on-primary rounded-xl font-bold text-sm transition-colors hover:brightness-110 shadow-lg shadow-primary/20"
-                    >
-                      Next Turn
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {optionalFeatures.combatLog && showLog && combatLog && (
                 <div className="mt-4 p-4 bg-surface-container-low rounded-2xl border border-white/5">
                   <h4 className="text-[10px] uppercase font-bold text-outline mb-3 tracking-widest">Combat Log</h4>

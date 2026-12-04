@@ -386,18 +386,25 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           onClick={onMobileClose}
         />
       )}
-    <aside className={cn(
-      "bg-surface-container-lowest border-outline-variant/15 flex-col",
+    <aside id="combatant-details" aria-label="Combatant details" className={cn(
+      "bg-surface-container-lowest border-outline-variant/15 flex-col lg:flex lg:w-64 xl:w-72 2xl:w-80 lg:border-l lg:h-full lg:sticky lg:top-0",
       isMobileOpen
-        ? "flex fixed inset-x-0 bottom-0 z-[60] h-[80vh] w-full rounded-t-2xl border-t"
-        : "hidden lg:flex w-64 xl:w-72 2xl:w-80 border-l h-full sticky top-0"
+        ? "max-lg:flex max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-[60] max-lg:h-[80dvh] max-lg:w-full max-lg:rounded-t-2xl max-lg:border-t pb-safe"
+        : "max-lg:hidden"
     )}>
+      {isMobileOpen && (
+        <div className="flex justify-end border-b border-outline/10 px-2 lg:hidden">
+          <button type="button" onClick={onMobileClose} className="min-h-11 rounded-lg px-3 text-sm text-outline hover:text-on-surface">
+            Close details
+          </button>
+        </div>
+      )}
       <div className="flex flex-col h-full overflow-hidden">
         {/* Details / Notes tab toggle */}
         <div className="flex border-b border-outline/10 shrink-0">
           <button
             onClick={() => onSetSidebarView('details')}
-            className={`flex-1 py-1.5 text-[11px] font-bold transition-colors ${
+            className={`flex-1 min-h-11 py-1.5 text-xs font-bold transition-colors ${
               sidebarView === 'details'
                 ? 'text-on-surface border-b-2 border-primary'
                 : 'text-outline/60 hover:text-on-surface'
@@ -407,7 +414,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           </button>
           <button
             onClick={() => onSetSidebarView('notes')}
-            className={`flex-1 py-1.5 text-[11px] font-bold transition-colors relative ${
+            className={`flex-1 min-h-11 py-1.5 text-xs font-bold transition-colors relative ${
               sidebarView === 'notes'
                 ? 'text-on-surface border-b-2 border-primary'
                 : 'text-outline/60 hover:text-on-surface'

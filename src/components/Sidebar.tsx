@@ -96,7 +96,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside 
       className={cn(
-        "hidden md:flex flex-col fixed left-0 top-0 h-screen bg-[#05070A] border-r border-white/5 z-50 transition-all duration-300 ease-in-out",
+        "hidden lg:flex flex-col fixed left-0 top-0 h-dvh bg-[#05070A] border-r border-white/5 z-50 transition-all duration-300 ease-in-out",
         collapsed ? "w-16" : "w-56"
       )}
     >
@@ -110,7 +110,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {!collapsed && <p className="text-[9px] text-outline/40 font-mono mt-0.5">v{version}</p>}
         </div>
         
-        <nav className="flex flex-col w-full gap-1">
+        <nav aria-label="Primary navigation" className="flex flex-col w-full gap-1">
           {/* Home + Campaigns combined */}
           {!isBasicMode && (() => {
             const isDashActive = location.pathname === '/dashboard' || location.pathname === '/';

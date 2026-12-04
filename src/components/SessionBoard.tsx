@@ -113,7 +113,7 @@ export const SessionBoard = forwardRef<SessionBoardHandle, SessionBoardProps>(({
         {!hideTrigger && (
           <button
             onClick={() => setIsConfigOpen(true)}
-            className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-4 right-4 z-[200] flex items-center gap-2 px-3 py-2 bg-surface-container-high border border-outline-variant/20 rounded-xl text-xs text-outline hover:text-on-surface hover:border-outline transition-all shadow-lg"
+            className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-4 right-4 z-[200] flex items-center gap-2 px-3 py-2 bg-surface-container-high border border-outline-variant/20 rounded-xl text-xs text-outline hover:text-on-surface hover:border-outline transition-all shadow-lg"
             title="Open Session Board (Ctrl+Shift+B)"
           >
             <Settings className="w-3.5 h-3.5" /> Session Board
