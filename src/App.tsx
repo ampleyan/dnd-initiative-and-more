@@ -1,5 +1,5 @@
 import React from 'react';
-import { Menu, ChevronRight, UserPlus, Users, Settings, Keyboard, Undo2, Redo2, LayoutDashboard, Swords, Shield, Music, MoreHorizontal } from 'lucide-react';
+import { Menu, ChevronRight, UserPlus, Users, Settings, Keyboard, Undo2, Redo2 } from 'lucide-react';
 import { Routes, Route, Navigate, NavLink } from 'react-router-dom';
 import { CONDITIONS } from './constants';
 import { cn, uuid } from './lib/utils';
@@ -623,6 +623,43 @@ export default function App() {
     isMusicPaused,
   };
 
+  const compactNavigation = (
+    <nav aria-label="Primary navigation" className="relative shrink-0 lg:hidden">
+      <details onKeyDown={event => {
+        if (event.key === 'Escape' && event.currentTarget.open) {
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus();
+        }
+      }}>
+        <summary aria-label="Open navigation" className="grid min-h-11 min-w-11 cursor-pointer list-none place-items-center rounded-lg text-outline hover:bg-white/10 hover:text-on-surface marker:content-none [&::-webkit-details-marker]:hidden">
+          <Menu className="h-5 w-5" aria-hidden="true" />
+        </summary>
+        <div className="absolute left-0 top-full mt-2 max-h-[calc(100dvh-5rem)] w-52 overflow-y-auto rounded-xl border border-white/10 bg-surface-container-high p-1 shadow-xl">
+          {[
+            ['/dashboard', 'Home'],
+            ['/encounters', 'Encounters'],
+            ['/campaigns', 'Campaigns'],
+            ['/monsters', 'Monsters'],
+            ['/spells', 'Spells'],
+            ['/abilities', 'Abilities'],
+            ['/soundboard', 'Soundboard'],
+            ['/import', 'Import'],
+            ['/settings', 'Settings'],
+          ].map(([path, label]) => (
+            <NavLink key={path} to={path} onClick={event => {
+              event.currentTarget.closest('details')?.removeAttribute('open');
+            }} className={({ isActive }) => cn(
+              "flex min-h-11 items-center rounded-lg px-3 text-sm hover:bg-white/10",
+              isActive ? "text-primary" : "text-on-surface"
+            )}>
+              {label}
+            </NavLink>
+          ))}
+        </div>
+      </details>
+    </nav>
+  );
+
   return (
     <AppShell
       sidebar={<>
@@ -666,12 +703,18 @@ export default function App() {
         "flex-1 min-w-0 h-dvh min-h-0 flex flex-col bg-[#0A0C12] theme-pink:bg-background transition-all duration-300 ease-in-out relative overflow-hidden",
         !isPlayerView && (isEncounterActive ? "lg:ml-16" : (isSidebarCollapsed ? "lg:ml-16" : "lg:ml-56"))
       )}>
+        {!isEncounterActive && !isPlayerView && (
+          <div className="z-30 shrink-0 border-b border-white/5 bg-[#05070A] px-2 lg:hidden">
+            {compactNavigation}
+          </div>
+        )}
         {/* Combat Focus Header — shown only during active combat */}
         {isEncounterActive && !isPlayerView && (
           <div className="sticky top-0 z-30 flex items-center justify-between gap-1 px-2 py-2 sm:gap-3 sm:px-4 bg-[#05070A]/95 backdrop-blur-sm border-b border-white/5 shrink-0">
+            {compactNavigation}
             <button
               onClick={() => navigate('/encounters')}
-              className="p-2 rounded-lg text-outline hover:text-on-surface hover:bg-white/5 transition-colors shrink-0"
+              className="hidden p-2 rounded-lg text-outline hover:text-on-surface hover:bg-white/5 transition-colors shrink-0 lg:block"
               title="Back to encounters"
             >
               <Menu className="w-5 h-5" />
@@ -798,7 +841,7 @@ export default function App() {
           <div className={cn(
             "flex-1 overflow-y-auto custom-scrollbar",
             isEncounterActive ? "p-2 lg:pb-8" : "p-3 md:p-6 xl:p-12",
-            !isPlayerView && "max-lg:pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
+            !isPlayerView && "max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
           )}>
             <ErrorBoundary label="Main Content">
               <Routes>
@@ -933,52 +976,6 @@ export default function App() {
             onMobileClose={() => setIsMobileRightPanelOpen(false)}
           />
         </ErrorBoundary>
-      )}
-
-      {/* Bottom navigation for phones and narrow tablets */}
-      {!isPlayerView && (
-        <nav aria-label="Primary navigation" className="fixed bottom-0 inset-x-0 z-40 flex lg:hidden bg-[#05070A]/95 backdrop-blur-sm border-t border-white/8 pb-safe">
-          <NavLink to="/dashboard" className={({ isActive }) => `flex-1 flex flex-col items-center gap-0.5 min-h-14 justify-center py-2 text-xs font-bold transition-colors ${isActive ? 'text-primary' : 'text-outline'}`}>
-            <LayoutDashboard className="w-5 h-5" />
-            Home
-          </NavLink>
-          <NavLink to="/encounters" className={({ isActive }) => `flex-1 flex flex-col items-center gap-0.5 min-h-14 justify-center py-2 text-xs font-bold transition-colors ${isActive ? 'text-primary' : 'text-outline'}`}>
-            <Swords className="w-5 h-5" />
-            Encounters
-          </NavLink>
-          <NavLink to="/monsters" className={({ isActive }) => `flex-1 flex flex-col items-center gap-0.5 min-h-14 justify-center py-2 text-xs font-bold transition-colors ${isActive ? 'text-primary' : 'text-outline'}`}>
-            <Shield className="w-5 h-5" />
-            Monsters
-          </NavLink>
-          <NavLink to="/soundboard" className={({ isActive }) => `flex-1 flex flex-col items-center gap-0.5 min-h-14 justify-center py-2 text-xs font-bold transition-colors ${isActive ? 'text-primary' : 'text-outline'}`}>
-            <Music className="w-5 h-5" />
-            Sounds
-          </NavLink>
-          <details className="min-w-0 flex-1">
-            <summary className="flex min-h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 py-2 text-xs font-bold text-outline marker:content-none [&::-webkit-details-marker]:hidden">
-              <MoreHorizontal className="h-5 w-5" />
-              More
-            </summary>
-            <div className="absolute bottom-full right-2 mb-2 w-52 rounded-xl border border-white/10 bg-surface-container-high p-1 shadow-xl">
-              {[
-                ['/campaigns', 'Campaigns'],
-                ['/spells', 'Spells'],
-                ['/abilities', 'Abilities'],
-                ['/import', 'Import'],
-                ['/settings', 'Settings'],
-              ].map(([path, label]) => (
-                <NavLink key={path} to={path} onClick={event => {
-                  event.currentTarget.closest('details')?.removeAttribute('open');
-                }} className={({ isActive }) => cn(
-                  "flex min-h-11 items-center rounded-lg px-3 text-sm hover:bg-white/10",
-                  isActive ? "text-primary" : "text-on-surface"
-                )}>
-                  {label}
-                </NavLink>
-              ))}
-            </div>
-          </details>
-        </nav>
       )}
 
       {/* Modals */}
