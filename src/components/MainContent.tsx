@@ -10,6 +10,7 @@ import { AoEActionBar } from './AoEActionBar';
 import { MultiTargetDamageModal } from './MultiTargetDamageModal';
 import { CombatLog } from './CombatLog';
 import { EncounterVault } from './EncounterVault';
+import { MonsterTraitRepair } from './MonsterTraitRepair';
 import { ImportScreen } from './ImportScreen';
 import { PlayerView } from './PlayerView';
 import { DmStickyNote } from './DmStickyNote';
@@ -277,6 +278,7 @@ interface MainContentProps {
   onDeleteSound?: (id: string) => Promise<void>;
   onRefreshSounds?: () => Promise<void>;
   soundPlayingIds?: Set<string>;
+  encounterSoundIds?: string[];
   soundLiveSettings?: Record<string, import('../hooks/useSoundboard').LiveSettings>;
   getPlaybackInfo?: (id: string) => import('../hooks/useSoundboard').PlaybackInfo | null;
   onTogglePlay?: (sound: import('../types').Sound) => void;
@@ -419,6 +421,7 @@ export const MainContent: React.FC<MainContentProps> = ({
   onDeleteSound,
   onRefreshSounds,
   soundPlayingIds,
+  encounterSoundIds,
   soundLiveSettings,
   getPlaybackInfo,
   onTogglePlay,
@@ -639,7 +642,9 @@ export const MainContent: React.FC<MainContentProps> = ({
                   </button>
                   <h2 className="text-xl sm:text-3xl font-headline font-bold text-on-surface">{encounterName}</h2>
                   <button
-                    onClick={() => window.open(`${window.location.origin}/player/${currentEncounterId}`, '_blank')}
+                    onClick={() => window.open(`${window.location.origin}/player/${currentEncounterId}`, '_blank', 'noopener')}
+                    aria-label="Open player view"
+                    title="Open player view"
                     className="p-2 bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-lg transition-colors"
                   >
                     <ExternalLink className="w-5 h-5" />
@@ -853,7 +858,8 @@ export const MainContent: React.FC<MainContentProps> = ({
                   <TurnCommandCenter
                     currentRound={currentRound}
                     activeCombatant={active}
-                    nextCombatant={combatLayout.allSorted[(currentTurnIndex + 1) % combatLayout.allSorted.length]}
+                    nextCombatant={[...combatLayout.allSorted.slice(currentTurnIndex + 1), ...combatLayout.allSorted.slice(0, currentTurnIndex)]
+                      .find(combatant => combatant.type === 'player' || combatant.hp.current > 0)}
                     onPreviousTurn={handlePrevTurn}
                     onNextTurn={handleNextTurn}
                     onUseAction={onUseSpellFromLibrary}
@@ -1122,7 +1128,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                       axis="y"
                       values={mainIds}
                       onReorder={handleReorderCombatants}
-                      className="space-y-2"
+                      className="@container/roster min-w-0 space-y-2"
                       as="div"
                     >
                       {mainSorted.map((combatant, index) => {
@@ -1255,6 +1261,7 @@ export const MainContent: React.FC<MainContentProps> = ({
               players={players}
               spells={spells}
               classFeatures={classFeatures}
+              destinationName={currentEncounterId || combatants.length ? encounterName : undefined}
               onAddToEncounter={handleAddMonsterToEncounter}
               onAddPlayer={handleAddPlayerToEncounter}
               onEdit={(id) => { setEditingMonsterId(id); setIsMonsterEditModalOpen(true); }}
@@ -1345,6 +1352,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                 onDelete={onDeleteSound ?? (async () => {})}
                 onRefresh={onRefreshSounds ?? (async () => {})}
                 playingIds={soundPlayingIds ?? new Set()}
+                encounterSoundIds={encounterSoundIds}
                 liveSettings={soundLiveSettings ?? {}}
                 getPlaybackInfo={getPlaybackInfo}
                 onTogglePlay={onTogglePlay ?? (() => {})}
@@ -1373,6 +1381,7 @@ export const MainContent: React.FC<MainContentProps> = ({
               onUpdatePlayer={onUpdatePlayer}
               onRemovePlayer={onRemovePlayer}
               monsters={monsters}
+              spells={spells}
               classFeatures={classFeatures ?? []}
               onImportEncountersFromAdventure={handleImportEncounters}
               onImportAdventureAsCampaign={onImportAdventureAsCampaign}
@@ -1401,7 +1410,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                   <details className="rounded-2xl border border-amber-400/20 bg-surface-container-low overflow-hidden shadow-[inset_3px_0_0_0_rgba(251,191,36,0.65)]">
                     <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-3 px-5 py-4">
                       <span className="text-sm font-bold text-on-surface">Philips Hue</span>
-                      <span className={`w-2 h-2 rounded-full shrink-0 ${hueEnabled ? 'bg-emerald-400' : 'bg-outline/30'}`} />
+                      <span className="text-xs text-on-surface-variant">{hueEnabled ? 'Effects enabled' : 'Effects off'}</span>
                     </summary>
                     <div className="border-t border-amber-400/10 p-4">
                       <HueSettingsPanel
@@ -1419,6 +1428,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                   <details className="rounded-2xl border border-outline-variant/20 bg-surface-container-low overflow-hidden">
                     <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-3 px-5 py-4">
                       <span className="text-sm font-bold text-on-surface">Foundry VTT</span>
+                      <span className="text-xs text-on-surface-variant">Configure or test</span>
                     </summary>
                     <div className="border-t border-outline-variant/10 p-4">
                       <FoundrySettingsPanel />
@@ -1441,6 +1451,10 @@ export const MainContent: React.FC<MainContentProps> = ({
                   </div>
                   <BackupPanel />
                 </div>
+                <details className="rounded-2xl border border-outline-variant/20 bg-surface-container-low">
+                  <summary className="cursor-pointer px-4 py-3 text-sm font-bold">Maintenance</summary>
+                  <MonsterTraitRepair />
+                </details>
                 <details className="rounded-2xl border border-red-500/30 bg-red-500/[0.03] overflow-hidden">
                   <summary className="cursor-pointer select-none px-4 py-3 text-sm font-bold text-red-400">Danger Zone</summary>
                   <div className="border-t border-red-500/15 p-4"><ResetDbPanel /></div>

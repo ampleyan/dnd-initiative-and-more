@@ -5,6 +5,8 @@ import { AnimationLevel, Combatant, LogEntry, PlayerViewSettings, PlayerViewWeat
 import { DAMAGE_COLORS, DamageType } from '../lib/damageTypes';
 import { AvatarImg } from './AvatarImg';
 import { cn } from '../lib/utils';
+import { formatConditionDuration } from '../lib/conditionDuration';
+import { useLocalState } from '../hooks/useLocalState';
 import { sortWithCompanions } from '../lib/combatantUtils';
 import { CONDITIONS, INITIATIVE_COLORS } from '../constants';
 import { DEFAULT_PLAYER_VIEW_SETTINGS } from '../lib/playerViewSettings';
@@ -160,6 +162,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
   const panelBg = `rgba(18,22,28,${panelOpacity})`;
   const activeBg = `rgba(40,48,58,${Math.min(1, panelOpacity + 0.03)})`;
   const emptyBg = `rgba(18,22,28,${Math.max(0, panelOpacity - 0.12)})`;
+  const [projectorMode, setProjectorMode] = useLocalState('playerView.projectorMode', false);
   const [summaryOpen, setSummaryOpen] = useState(true);
   const [portraitsOpen, setPortraitsOpen] = useState(true);
   const [logOpen, setLogOpen] = useState(false);
@@ -217,10 +220,9 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
   const sorted = useMemo(() => sortWithCompanions(combatants).filter(c => playerViewSettings.defeatedCombatants !== 'hide' || c.hp.current > 0), [combatants, playerViewSettings.defeatedCombatants]);
 
   const activeIdx = sorted.findIndex(c => c.isCurrentTurn);
-  const nextIdx = isEncounterActive && sorted.length > 1
-    ? (activeIdx >= 0 ? (activeIdx + 1) % sorted.length : 0)
-    : -1;
-  const next = nextIdx >= 0 ? sorted[nextIdx] : null;
+  const upcoming = [...sorted.slice(activeIdx + 1), ...sorted.slice(0, Math.max(0, activeIdx))]
+    .filter(c => c.type === 'player' || c.hp.current > 0);
+  const next = isEncounterActive ? upcoming[0] ?? null : null;
 
   const players = combatants.filter(c => c.type === 'player' && !c.ownerId);
   const enemies = combatants.filter(c => c.type !== 'player' && !c.ownerId);
@@ -253,6 +255,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
     return groups.map(group => ({
       ...group,
       entries: Array.from(group.combatants.reduce((entries, combatant) => {
+        if (!getPlayerViewDisclosure(combatant, playerViewSettings).showConditions) return entries;
         combatant.conditions.forEach(conditionId => {
           const condition = CONDITIONS.find(item => item.id === conditionId);
           if (!condition) return;
@@ -265,7 +268,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
         return entries;
       }, new Map<string, { condition: (typeof CONDITIONS)[number]; combatants: Combatant[]; rounds: number[] }>()).values()),
     })).filter(group => group.entries.length > 0);
-  }, [activeCombatant, enemies, players]);
+  }, [activeCombatant, enemies, players, playerViewSettings]);
 
   return (
     <>
@@ -383,15 +386,57 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
         })()}
       </div>
 
-      {/* Encounter Ended Banner */}
-      {!isEncounterActive && combatants.length > 0 && (
-        <div className="fixed top-0 left-0 right-0 z-[60] flex items-center justify-center gap-3 py-3 bg-surface-container-highest/95 backdrop-blur-md border-b border-primary/20 shadow-lg">
-          <Swords className="w-5 h-5 text-primary" />
-          <span className="font-headline font-black text-base text-on-surface uppercase tracking-widest">Encounter Ended</span>
-          <Swords className="w-5 h-5 text-primary" />
-        </div>
-      )}
+      <header className="relative z-10 flex min-h-14 items-center justify-between gap-3 border-b border-white/10 bg-surface-container-lowest/95 px-4 sm:px-6">
+        <p className="flex items-center gap-2 font-semibold text-on-surface">
+          <Swords className="size-4 text-primary" aria-hidden="true" />
+          {isEncounterActive ? `Round ${currentRound}` : combatants.length > 0 ? 'Encounter ended' : 'Waiting for encounter'}
+        </p>
+        <button type="button" aria-pressed={projectorMode} onClick={() => setProjectorMode(!projectorMode)}
+          className="min-h-11 rounded-lg px-3 text-sm font-semibold text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary">
+          Projector mode
+        </button>
+      </header>
 
+      {projectorMode ? (
+        <main className="relative z-10 mx-auto max-w-screen-xl space-y-5 px-4 py-6 sm:px-8">
+          {isEncounterActive && (
+            <div className="grid gap-3 sm:grid-cols-2" aria-live="polite">
+              {([{ label: 'Now', combatant: activeCombatant }, { label: 'Next', combatant: next }]).map(({ label, combatant }) => (
+                <div key={label} className="rounded-2xl border border-primary/30 bg-surface-container-lowest/95 px-5 py-5">
+                  <p className="text-xl font-semibold text-primary">{label}</p>
+                  <p className="break-words text-3xl font-bold text-on-surface sm:text-5xl">
+                    {combatant ? (getPlayerViewDisclosure(combatant, playerViewSettings).showName
+                      ? displayNames?.get(combatant.id) ?? combatant.name : 'Unknown creature') : '—'}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+          <ol aria-label="Initiative order" className="grid gap-2 sm:grid-cols-2">
+            {sorted.map(combatant => {
+              const disclosure = getPlayerViewDisclosure(combatant, playerViewSettings);
+              const name = disclosure.showName ? displayNames?.get(combatant.id) ?? combatant.name : 'Unknown creature';
+              return (
+                <li key={combatant.id} aria-current={combatant.id === activeCombatant?.id || undefined}
+                  className={cn('flex flex-col gap-1 rounded-xl border bg-surface-container-lowest/95 px-4 py-3',
+                    combatant.id === activeCombatant?.id ? 'border-primary' : 'border-outline-variant/25')}>
+                  <p className="break-words text-2xl font-bold text-on-surface">{name}</p>
+                  {disclosure.showConditions && combatant.conditions.length > 0 && (
+                    <ul aria-label="Conditions" className="flex flex-wrap gap-2">
+                      {combatant.conditions.map(id => (
+                        <li key={id} className="rounded bg-surface-container-high px-2 py-1 text-base text-on-surface">
+                          {CONDITIONS.find(condition => condition.id === id)?.name ?? id}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </main>
+      ) : (
+      <>
       {/* Main — 3-column layout: conditions | initiative list | right sidebar */}
       <main className="relative z-10 pt-8 pb-10 px-4 md:px-6 max-w-7xl mx-auto
                        grid grid-cols-12 gap-5 mt-2 items-start">
@@ -422,17 +467,19 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                       {group.entries.map(({ combatants: affectedCombatants, condition, rounds }) => {
                         const isBeneficial = BENEFICIAL_IDS.has(condition!.id);
                         return (
-                          <details key={`${group.label}-${condition!.id}`} open className={cn('rounded-lg border px-3 py-2', isBeneficial ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-red-500/25 bg-red-500/5')}>
+                          <details key={`${group.label}-${condition!.id}`} className={cn('rounded-lg border px-3 py-2', isBeneficial ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-red-500/25 bg-red-500/5')}>
                             <summary className="flex cursor-pointer list-none items-center gap-2">
                               <span className={cn('h-2 w-2 shrink-0 rounded-full', isBeneficial ? 'bg-emerald-400' : 'bg-red-400')} />
                               <span className={cn('flex-1 font-headline text-xs font-bold', isBeneficial ? 'text-emerald-300' : 'text-red-300')}>{condition!.name}</span>
-                              {rounds.length > 0 && <span className="text-[9px] font-bold text-amber-200">{[...new Set(rounds)].join('/')}r</span>}
+                              {affectedCombatants.length === 1 && rounds[0] !== undefined && <span className="text-xs font-semibold text-amber-200">{formatConditionDuration(rounds[0])}</span>}
                               <ChevronDown className="h-3.5 w-3.5 text-outline" />
                             </summary>
                             <div className="mt-2 space-y-2">
                               <div className="flex flex-wrap gap-1">
                                 <span className="text-[9px] text-outline">Affected</span>
-                                {affectedCombatants.map(combatant => <span key={combatant.id} className="rounded bg-surface-container-highest px-1.5 py-0.5 text-[9px] text-on-surface">{displayNames?.get(combatant.id) ?? combatant.name}</span>)}
+                                {affectedCombatants.map(combatant => <span key={combatant.id} className="rounded bg-surface-container-highest px-1.5 py-0.5 text-[9px] text-on-surface">{getPlayerViewDisclosure(combatant, playerViewSettings).showName ? displayNames?.get(combatant.id) ?? combatant.name : 'Unknown creature'}
+                                  {combatant.conditionTimers?.[condition!.id] !== undefined && ` · ${formatConditionDuration(combatant.conditionTimers[condition!.id])}`}
+                                </span>)}
                               </div>
                               <p className="text-[10px] leading-relaxed text-on-surface-variant">{condition!.description}</p>
                             </div>
@@ -485,7 +532,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                 <AvatarImg src={next.avatar} name={next.name}
                            className="w-10 h-10 rounded-lg shrink-0 text-xs" />
                 <div className="min-w-0">
-                  <p className="font-headline font-bold text-on-surface truncate">{displayNames?.get(next.id) ?? next.name}</p>
+                  <p className="font-headline font-bold text-on-surface truncate">{getPlayerViewDisclosure(next, playerViewSettings).showName ? displayNames?.get(next.id) ?? next.name : 'Unknown creature'}</p>
                   <p className="text-[10px] font-headline text-on-surface-variant uppercase tracking-widest">
                     is on deck
                   </p>
@@ -1189,6 +1236,8 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
         </section>
 
       </main>
+      </>
+      )}
     </div>
     </>
   );

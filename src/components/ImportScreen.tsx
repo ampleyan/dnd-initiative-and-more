@@ -26,6 +26,7 @@ interface ImportScreenProps {
   onUpdatePlayer: (id: string, updates: Partial<Player>) => Promise<any>;
   onRemovePlayer: (id: string) => Promise<void>;
   monsters: MonsterTemplate[];
+  spells?: Spell[];
   classFeatures: ClassFeature[];
   onImportEncountersFromAdventure: (encounters: Encounter[]) => void;
   onImportAdventureAsCampaign?: (name: string, description: string, chapters: Array<{ name: string; encounters: Encounter[] }>) => Promise<void>;
@@ -58,6 +59,7 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
   onUpdatePlayer,
   onRemovePlayer,
   monsters,
+  spells,
   classFeatures,
   onImportEncountersFromAdventure,
   onImportAdventureAsCampaign,
@@ -73,7 +75,6 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
   const [selectedUrls, setSelectedUrls] = useState<Set<string>>(new Set());
   const [fetchingUrls, setFetchingUrls] = useState<Set<string>>(new Set());
   const [isFetchingUrl, setIsFetchingUrl] = useState(false);
-  const [isRepairingTraits, setIsRepairingTraits] = useState(false);
 
   const addEntities = useCallback((newEntities: MappedEntity[]) => {
     setMappedEntities(prev => [...prev, ...newEntities]);
@@ -131,16 +132,6 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
     setMappedEntities([]);
   }, [onImportMonsters, onImportSpells, onImportEncounters, onImportClassFeatures, onCreatePlayer, onImportPlayer]);
 
-  const handleRepairTraits = async () => {
-    setIsRepairingTraits(true);
-    try {
-      const result = await api.monsters.repairTraits();
-      if (result.updated > 0) window.location.reload();
-    } finally {
-      setIsRepairingTraits(false);
-    }
-  };
-
   return (
     <div className="flex-1 flex flex-col text-white">
       <div className="flex-1 space-y-6 max-w-2xl mx-auto w-full">
@@ -155,9 +146,7 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
             </button>
           )}
           <h1 className="text-2xl font-headline font-bold tracking-tight">Import</h1>
-          <button onClick={handleRepairTraits} disabled={isRepairingTraits} className="ml-auto rounded-lg border border-primary/30 px-3 py-2 text-xs font-bold text-primary disabled:opacity-50">
-            {isRepairingTraits ? 'Repairing traits…' : 'Repair monster traits'}
-          </button>
+
         </div>
 
         {/* ── Source cards ────────────────────────────────────────────── */}
@@ -373,6 +362,7 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
           <EntitySelector
             entities={mappedEntities}
             monsters={monsters}
+            spells={spells}
             classFeatures={classFeatures}
             existingEncounters={existingEncounters}
             players={players}

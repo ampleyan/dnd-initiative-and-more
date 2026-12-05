@@ -23,9 +23,10 @@ interface FloatingMusicPlayerProps {
   isPaused: boolean;
   onTogglePause: () => void;
   onClose: () => void;
+  docked?: boolean;
 }
 
-export const FloatingMusicPlayer: React.FC<FloatingMusicPlayerProps> = ({ youtubeId, isPaused, onTogglePause, onClose }) => {
+export const FloatingMusicPlayer: React.FC<FloatingMusicPlayerProps> = ({ youtubeId, isPaused, onTogglePause, onClose, docked = false }) => {
   const isMobile = window.innerWidth < 768;
   const [collapsed, setCollapsed] = useState(true);
   const [muted, setMuted] = useState(false);
@@ -95,11 +96,14 @@ export const FloatingMusicPlayer: React.FC<FloatingMusicPlayerProps> = ({ youtub
   const iframeSrc = `https://www.youtube.com/embed/${youtubeId}?autoplay=1&loop=1&playlist=${youtubeId}&enablejsapi=1&controls=1`;
 
   return (
-    <>
+    <div className={docked ? 'relative z-30 flex shrink-0 flex-col gap-1 border-t border-outline-variant/20 bg-surface-container-low px-2 py-1' : 'contents'} aria-label="Ambient music">
       <iframe
         ref={iframeRef}
         src={iframeSrc}
-        style={!collapsed
+        tabIndex={collapsed ? -1 : undefined}
+        aria-hidden={collapsed || undefined}
+        className={docked && !collapsed ? 'order-last w-full max-w-[280px] self-end aspect-video rounded-lg border border-outline-variant/20' : undefined}
+        style={docked && !collapsed ? undefined : !collapsed
           ? {
               position: 'fixed',
               left: position.x,
@@ -128,15 +132,15 @@ export const FloatingMusicPlayer: React.FC<FloatingMusicPlayerProps> = ({ youtub
       />
 
       <div
-        style={{ position: 'fixed', left: position.x, top: position.y, zIndex: 50, width: WIDGET_W }}
-        className={`shadow-2xl border border-white/10 ${collapsed ? 'rounded-xl overflow-hidden' : 'rounded-t-xl'}`}
+        style={docked ? undefined : { position: 'fixed', left: position.x, top: position.y, zIndex: 50, width: WIDGET_W }}
+        className={docked ? 'w-full max-w-xs self-end' : `shadow-2xl border border-white/10 ${collapsed ? 'rounded-xl overflow-hidden' : 'rounded-t-xl'}`}
       >
         <div
-          onPointerDown={onDragStart}
-          className="flex items-center justify-between px-3 py-1.5 bg-[#0f1419] cursor-grab active:cursor-grabbing select-none"
+          onPointerDown={docked ? undefined : onDragStart}
+          className={`flex items-center justify-between gap-1 rounded-lg px-2 bg-surface-container-low select-none ${docked ? "[&_button]:min-h-11 [&_button]:min-w-9 [&_button]:grid [&_button]:place-items-center" : "py-1.5 cursor-grab active:cursor-grabbing"}`}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <GripHorizontal className="w-3.5 h-3.5 text-outline shrink-0" />
+            {!docked && <GripHorizontal className="w-3.5 h-3.5 text-outline shrink-0" />}
             <span className="text-[10px] uppercase tracking-wider text-outline font-bold truncate">Ambient Music</span>
             {collapsed && <span className={`w-2 h-2 rounded-full shrink-0 ${isPaused ? 'bg-outline' : 'bg-emerald-400 animate-pulse'}`} />}
           </div>
@@ -165,6 +169,6 @@ export const FloatingMusicPlayer: React.FC<FloatingMusicPlayerProps> = ({ youtub
           </button>
         </div>
       </div>
-    </>
+    </div>
   );
 };

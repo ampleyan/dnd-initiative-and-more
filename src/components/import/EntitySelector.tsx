@@ -107,6 +107,11 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
     return action === 'needs-choice' ? choices[id] ?? action : action;
   };
 
+  const reviewCounts = review.items.reduce((counts, item) => {
+    counts[getEffectiveAction(item.action, item.entity.id)] += 1;
+    return counts;
+  }, { create: 0, update: 0, skip: 0, invalid: 0, 'needs-choice': 0 });
+
   const toggleEntity = (id: string) => {
     setSelectedIds(previous => {
       const next = new Set(previous);
@@ -198,11 +203,11 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
         <div className="max-h-80 overflow-y-auto">
           <div className="grid grid-cols-5 gap-px bg-white/5 border-b border-white/5">
             {([
-              ['Create', review.summary.create, 'text-emerald-400'],
-              ['Update', review.summary.update, 'text-blue-400'],
-              ['Choice', review.summary.needsChoice, 'text-amber-400'],
-              ['Skip', review.summary.skip, 'text-outline'],
-              ['Invalid', review.summary.invalid, 'text-red-400'],
+              ['Create', reviewCounts.create, 'text-emerald-400'],
+              ['Update', reviewCounts.update, 'text-blue-400'],
+              ['Choice', reviewCounts['needs-choice'], 'text-amber-400'],
+              ['Skip', reviewCounts.skip, 'text-outline'],
+              ['Invalid', reviewCounts.invalid, 'text-red-400'],
             ] as const).map(([label, count, color]) => (
               <div key={label} className="bg-surface-container-low px-2 py-2 text-center">
                 <div className={cn('text-sm font-bold', color)}>{count}</div>

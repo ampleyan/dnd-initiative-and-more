@@ -76,10 +76,10 @@ describe('DashboardView', () => {
     expect(setActiveTab).toHaveBeenCalledWith('encounters');
   });
 
-  it('offers a contextual resume action for a saved encounter when combat is inactive', () => {
+  it('offers to open a saved encounter when combat is inactive', () => {
     const { handleLoadEncounter } = renderDashboard({ savedEncounters: [encounter] });
 
-    fireEvent.click(screen.getByRole('button', { name: /^Resume Goblin Ambush$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open next encounter: Goblin Ambush$/i }));
 
     expect(handleLoadEncounter).toHaveBeenCalledWith(encounter);
   });

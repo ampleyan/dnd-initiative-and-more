@@ -135,7 +135,6 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
               min={1}
               step={1}
               inputMode="numeric"
-              autoFocus={temporaryHpOnly}
               className="min-h-11 min-w-0 flex-1 bg-surface-container-high border-none rounded-lg px-3 py-2 text-base focus:ring-1 focus:ring-primary"
               placeholder="Amount..."
               value={tempValue}
