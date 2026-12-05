@@ -20,6 +20,32 @@ const combatant: Combatant = {
 };
 
 describe('CombatantRow', () => {
+  it('opens Temporary HP and details directly from separate row controls', () => {
+    const onSelect = vi.fn();
+    const onOpenDetails = vi.fn();
+    const onQuickAction = vi.fn();
+    render(
+      <CombatantRow
+        combatant={combatant}
+        isActive={false}
+        queueIndex={1}
+        onEdit={vi.fn()}
+        onStatus={vi.fn()}
+        onQuickAction={onQuickAction}
+        onUpdate={vi.fn()}
+        onSelect={onSelect}
+        onOpenDetails={onOpenDetails}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Temporary HP for Bavlorna Blightstraw' }));
+    expect(onQuickAction).toHaveBeenCalledWith('tempHp');
+    expect(onOpenDetails).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'View details for Bavlorna Blightstraw' }));
+    expect(onOpenDetails).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it('allows closing ambient music when expanded or minimized', () => {
     const onClose = vi.fn();
     render(<FloatingMusicPlayer youtubeId="abcdefghijk" isPaused={false} onTogglePause={vi.fn()} onClose={onClose} />);

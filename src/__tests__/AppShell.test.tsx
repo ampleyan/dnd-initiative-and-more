@@ -13,7 +13,7 @@ describe('AppShell', () => {
     );
 
     expect(screen.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible();
-    expect(container.firstElementChild).toHaveClass('h-screen', 'overflow-hidden');
+    expect(container.firstElementChild).toHaveClass('h-dvh', 'overflow-hidden');
     expect(screen.getByRole('main')).toHaveTextContent('Encounter vault');
     expect(screen.getByRole('complementary', { name: 'Combatant details' })).toBeVisible();
     expect(screen.getByRole('dialog')).toHaveTextContent('Quick action');

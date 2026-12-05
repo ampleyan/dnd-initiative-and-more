@@ -1,5 +1,5 @@
 import React from 'react';
-import { Menu, ChevronRight, UserPlus, Users, Settings, Keyboard, Undo2, Redo2, LayoutDashboard, Swords, Shield, Music, MoreHorizontal } from 'lucide-react';
+import { Menu, ChevronRight, UserPlus, Users, Settings, Keyboard, Undo2, Redo2 } from 'lucide-react';
 import { Routes, Route, Navigate, NavLink } from 'react-router-dom';
 import { CONDITIONS } from './constants';
 import { cn, uuid } from './lib/utils';
@@ -546,6 +546,11 @@ export default function App() {
     handleDeleteCombatant,
     selectedCombatantId,
     setSelectedCombatantId,
+    onOpenCombatantDetails: (id: string) => {
+      setSelectedCombatantId(id);
+      setSidebarView('details');
+      setIsMobileRightPanelOpen(true);
+    },
     displayNames,
     addLogEntry,
     combatLog,
@@ -623,6 +628,43 @@ export default function App() {
     isMusicPaused,
   };
 
+  const compactNavigation = (
+    <nav aria-label="Primary navigation" className="relative shrink-0 lg:hidden">
+      <details onKeyDown={event => {
+        if (event.key === 'Escape' && event.currentTarget.open) {
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector('summary')?.focus();
+        }
+      }}>
+        <summary aria-label="Open navigation" className="grid min-h-11 min-w-11 cursor-pointer list-none place-items-center rounded-lg text-outline hover:bg-white/10 hover:text-on-surface marker:content-none [&::-webkit-details-marker]:hidden">
+          <Menu className="h-5 w-5" aria-hidden="true" />
+        </summary>
+        <div className="absolute left-0 top-full mt-2 max-h-[calc(100dvh-5rem)] w-52 overflow-y-auto rounded-xl border border-white/10 bg-surface-container-high p-1 shadow-xl">
+          {[
+            ['/dashboard', 'Home'],
+            ['/encounters', 'Encounters'],
+            ['/campaigns', 'Campaigns'],
+            ['/monsters', 'Monsters'],
+            ['/spells', 'Spells'],
+            ['/abilities', 'Abilities'],
+            ['/soundboard', 'Soundboard'],
+            ['/import', 'Import'],
+            ['/settings', 'Settings'],
+          ].map(([path, label]) => (
+            <NavLink key={path} to={path} onClick={event => {
+              event.currentTarget.closest('details')?.removeAttribute('open');
+            }} className={({ isActive }) => cn(
+              "flex min-h-11 items-center rounded-lg px-3 text-sm hover:bg-white/10",
+              isActive ? "text-primary" : "text-on-surface"
+            )}>
+              {label}
+            </NavLink>
+          ))}
+        </div>
+      </details>
+    </nav>
+  );
+
   return (
     <AppShell
       sidebar={<>
@@ -663,15 +705,21 @@ export default function App() {
 
       {/* Main Content */}
       <main className={cn(
-        "flex-1 h-screen min-h-0 flex flex-col bg-[#0A0C12] theme-pink:bg-background transition-all duration-300 ease-in-out relative overflow-hidden",
-        !isPlayerView && (isEncounterActive ? "md:ml-16" : (isSidebarCollapsed ? "md:ml-16" : "md:ml-56"))
+        "flex-1 min-w-0 h-dvh min-h-0 flex flex-col bg-[#0A0C12] theme-pink:bg-background transition-all duration-300 ease-in-out relative overflow-hidden",
+        !isPlayerView && (isEncounterActive ? "lg:ml-16" : (isSidebarCollapsed ? "lg:ml-16" : "lg:ml-56"))
       )}>
+        {!isEncounterActive && !isPlayerView && (
+          <div className="z-30 shrink-0 border-b border-white/5 bg-[#05070A] px-2 lg:hidden">
+            {compactNavigation}
+          </div>
+        )}
         {/* Combat Focus Header — shown only during active combat */}
         {isEncounterActive && !isPlayerView && (
-          <div className="sticky top-0 z-30 flex items-center justify-between gap-3 px-4 py-2.5 bg-[#05070A]/95 backdrop-blur-sm border-b border-white/5 shrink-0">
+          <div className="sticky top-0 z-30 flex items-center justify-between gap-1 px-2 py-2 sm:gap-3 sm:px-4 bg-[#05070A]/95 backdrop-blur-sm border-b border-white/5 shrink-0">
+            {compactNavigation}
             <button
               onClick={() => navigate('/encounters')}
-              className="p-2 rounded-lg text-outline hover:text-on-surface hover:bg-white/5 transition-colors shrink-0"
+              className="hidden p-2 rounded-lg text-outline hover:text-on-surface hover:bg-white/5 transition-colors shrink-0 lg:block"
               title="Back to encounters"
             >
               <Menu className="w-5 h-5" />
@@ -689,7 +737,7 @@ export default function App() {
                 <span className="text-[9px] text-amber-300/70 shrink-0">· R{currentRound}</span>
               </button>
               {sortedCombatants.length > 0 && (
-                <div className="flex items-center gap-0.5 shrink-0">
+                <div className="hidden md:flex items-center gap-0.5 shrink-0 max-w-24 overflow-hidden">
                   {sortedCombatants.map((c, i) => (
                     <div
                       key={c.id}
@@ -710,12 +758,12 @@ export default function App() {
                 {activeCombatant?.name ?? encounterName}
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
               <button
                 onClick={handleUndo}
                 disabled={!canUndo}
                 title="Undo (Ctrl+Z)"
-                className="p-2 rounded-lg transition-colors disabled:opacity-25 disabled:cursor-not-allowed text-outline hover:text-on-surface hover:bg-white/5"
+                className="hidden sm:grid min-h-11 min-w-11 place-items-center rounded-lg transition-colors disabled:opacity-25 disabled:cursor-not-allowed text-outline hover:text-on-surface hover:bg-white/5"
               >
                 <Undo2 className="w-4 h-4" />
               </button>
@@ -723,7 +771,7 @@ export default function App() {
                 onClick={handleRedo}
                 disabled={!canRedo}
                 title="Redo (Ctrl+Shift+Z)"
-                className="p-2 rounded-lg transition-colors disabled:opacity-25 disabled:cursor-not-allowed text-outline hover:text-on-surface hover:bg-white/5"
+                className="hidden sm:grid min-h-11 min-w-11 place-items-center rounded-lg transition-colors disabled:opacity-25 disabled:cursor-not-allowed text-outline hover:text-on-surface hover:bg-white/5"
               >
                 <Redo2 className="w-4 h-4" />
               </button>
@@ -737,7 +785,7 @@ export default function App() {
               </button> */}
 
               {/* Keyboard shortcuts — hover to reveal */}
-              <div className="relative group">
+              <div className="relative group hidden lg:block">
                 <button className="p-2 rounded-lg text-outline hover:text-on-surface hover:bg-white/5 transition-colors" title="Keyboard shortcuts">
                   <Keyboard className="w-4 h-4" />
                 </button>
@@ -753,16 +801,18 @@ export default function App() {
 
               <button
                 onClick={() => setIsMobileRightPanelOpen(v => !v)}
-                className="lg:hidden flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-bold text-sm transition-colors border border-white/8"
+                className="lg:hidden flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-2 sm:px-3 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-bold text-sm transition-colors border border-white/8"
                 title="Details panel"
-                aria-label="Open details panel"
+                aria-controls="combatant-details"
+                aria-expanded={isMobileRightPanelOpen}
+                aria-label={isMobileRightPanelOpen ? "Close details panel" : "Open details panel"}
               >
                 <Users className="w-4 h-4" />
                 <span className="hidden sm:inline">Details</span>
               </button>
               <button
                 onClick={() => setIsAddEnemyModalOpen(true)}
-                className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-bold text-sm transition-colors border border-white/8"
+                className="hidden sm:flex min-h-11 items-center gap-1.5 px-3 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-bold text-sm transition-colors border border-white/8"
                 title="Add enemy to encounter"
               >
                 <UserPlus className="w-4 h-4" />
@@ -770,7 +820,7 @@ export default function App() {
               </button>
               <button
                 onClick={handleNextTurn}
-                className="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/80 text-on-primary rounded-xl font-bold text-sm transition-colors"
+                className="flex min-h-11 items-center gap-1 px-2 sm:gap-2 sm:px-4 bg-primary hover:bg-primary/80 text-on-primary rounded-xl font-bold text-sm transition-colors"
               >
                 Next <ChevronRight className="w-4 h-4" />
               </button>
@@ -795,7 +845,8 @@ export default function App() {
         <div className="flex-1 flex overflow-hidden relative z-10">
           <div className={cn(
             "flex-1 overflow-y-auto custom-scrollbar",
-            isEncounterActive ? "p-2 pb-24 md:pb-20" : "p-3 md:p-12 pb-24 md:pb-12"
+            isEncounterActive ? "p-2 lg:pb-8" : "p-3 md:p-6 xl:p-12",
+            !isPlayerView && "max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
           )}>
             <ErrorBoundary label="Main Content">
               <Routes>
@@ -930,32 +981,6 @@ export default function App() {
             onMobileClose={() => setIsMobileRightPanelOpen(false)}
           />
         </ErrorBoundary>
-      )}
-
-      {/* Mobile bottom nav — hidden on md+ where sidebar is visible */}
-      {!isPlayerView && (
-        <nav className="fixed bottom-0 inset-x-0 z-40 flex md:hidden bg-[#05070A]/95 backdrop-blur-sm border-t border-white/8 pb-safe">
-          <NavLink to="/dashboard" className={({ isActive }) => `flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-bold transition-colors ${isActive ? 'text-primary' : 'text-outline/50'}`}>
-            <LayoutDashboard className="w-5 h-5" />
-            Home
-          </NavLink>
-          <NavLink to="/encounters" className={({ isActive }) => `flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-bold transition-colors ${isActive ? 'text-primary' : 'text-outline/50'}`}>
-            <Swords className="w-5 h-5" />
-            Encounter
-          </NavLink>
-          <NavLink to="/monsters" className={({ isActive }) => `flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-bold transition-colors ${isActive ? 'text-primary' : 'text-outline/50'}`}>
-            <Shield className="w-5 h-5" />
-            Monsters
-          </NavLink>
-          <NavLink to="/soundboard" className={({ isActive }) => `flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-bold transition-colors ${isActive ? 'text-primary' : 'text-outline/50'}`}>
-            <Music className="w-5 h-5" />
-            Sounds
-          </NavLink>
-          <NavLink to="/settings" className={({ isActive }) => `flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-bold transition-colors ${isActive ? 'text-primary' : 'text-outline/50'}`}>
-            <MoreHorizontal className="w-5 h-5" />
-            More
-          </NavLink>
-        </nav>
       )}
 
       {/* Modals */}

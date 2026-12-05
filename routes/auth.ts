@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import { isLocalNetwork, LOCAL_USER } from './middleware.ts';
+import { isLocalNetwork, lanAuthBypassEnabled, LOCAL_USER } from './middleware.ts';
 import type { RequestHandler } from 'express';
 
 export function createAuthRouter(
@@ -27,7 +27,7 @@ export function createAuthRouter(
   });
 
   router.get('/auth/me', (req, res) => {
-    if (isLocalNetwork(req.ip ?? '')) return res.json(LOCAL_USER);
+    if (lanAuthBypassEnabled() && isLocalNetwork(req.ip ?? '')) return res.json(LOCAL_USER);
     if (!dbAvailable || !(req.session as any).userId) return res.status(401).json({ error: 'Unauthorized' });
     const user = db.prepare('SELECT id, username, role FROM users WHERE id = ?').get((req.session as any).userId) as any;
     if (!user) return res.status(401).json({ error: 'Unauthorized' });
