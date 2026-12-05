@@ -12,6 +12,9 @@ import {
 import { cn } from '../lib/utils';
 import { MonsterTemplate, Spell, Player, Encounter, ClassFeature, ParsedEncounter } from '../types';
 import { AdventureImportModal } from './AdventureImportModal';
+import type { CampaignImportInput } from '../types';
+import { buildEncounterFromParsed } from '../lib/buildImportedEncounter';
+import { matchCreatures } from '../lib/monsterMatcher';
 import { DndBeyondImport, FileDropZone, EntitySelector, FoundryImport, processJson, MappedEntity } from './import';
 import { api } from '../api/client';
 
@@ -29,6 +32,7 @@ interface ImportScreenProps {
   spells?: Spell[];
   classFeatures: ClassFeature[];
   onImportEncountersFromAdventure: (encounters: Encounter[]) => void;
+  onImportCampaign?: (input: CampaignImportInput) => Promise<void>;
   onImportAdventureAsCampaign?: (name: string, description: string, chapters: Array<{ name: string; encounters: Encounter[] }>) => Promise<void>;
   onImportClassFeatures?: (features: ClassFeature[]) => void;
   existingEncounters?: Encounter[];
@@ -63,12 +67,14 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
   classFeatures,
   onImportEncountersFromAdventure,
   onImportAdventureAsCampaign,
+  onImportCampaign,
   onImportClassFeatures,
   existingEncounters = [],
   onImportScene,
   currentEncounterId,
 }) => {
   const [selectedSource, setSelectedSource] = useState<string>('dndbeyond');
+  const [suggestedCampaignName, setSuggestedCampaignName] = useState('');
   const [mappedEntities, setMappedEntities] = useState<MappedEntity[]>([]);
   const [urlSectionExpanded, setUrlSectionExpanded] = useState(false);
   const [urlInput, setUrlInput] = useState('');
@@ -76,20 +82,30 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
   const [fetchingUrls, setFetchingUrls] = useState<Set<string>>(new Set());
   const [isFetchingUrl, setIsFetchingUrl] = useState(false);
 
-  const addEntities = useCallback((newEntities: MappedEntity[]) => {
-    setMappedEntities(prev => [...prev, ...newEntities]);
-  }, []);
+  const addEntities = useCallback((newEntities: MappedEntity[], campaignName = '') => {
+    if (campaignName) setSuggestedCampaignName(campaignName);
+    const normalized = newEntities.map(entity => {
+      if (entity.type !== 'Encounter' || !Array.isArray(entity.data?.creatures)) return entity;
+      const parsed = entity.data as ParsedEncounter;
+      const creatures = matchCreatures(parsed.creatures, monsters);
+      const missing = creatures.filter(creature => !creature.matchedId).map(creature => `${creature.count} × ${creature.rawName}`);
+      const encounter = buildEncounterFromParsed({ ...parsed, creatures }, monsters);
+      const description = [encounter.description, missing.length ? `Creatures without a matched stat block: ${missing.join('; ')}.` : '']
+        .filter(Boolean).join('\n\n');
+      return { ...entity, data: { ...encounter, description } };
+    });
+    setMappedEntities(prev => [...prev, ...normalized]);
+  }, [monsters]);
 
-  const handleFoundryJournals = useCallback((encounters: ParsedEncounter[]) => {
-    const mapped: MappedEntity[] = encounters.map(enc => ({
-      id: enc.id || Math.random().toString(36).substr(2, 9),
-      name: enc.name,
+  const handleFoundryJournals = useCallback((encounters: ParsedEncounter[], worldName?: string) => {
+    addEntities(encounters.map(encounter => ({
+      id: encounter.id || Math.random().toString(36).slice(2),
+      name: encounter.name,
       type: 'Encounter',
       format: 'Foundry Journal',
-      status: 'detected' as const,
-      data: enc,
-    }));
-    addEntities(mapped);
+      status: 'detected',
+      data: encounter,
+    })), worldName);
   }, [addEntities]);
 
   const fetchSingleUrl = async (url: string) => {
@@ -367,7 +383,9 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
             existingEncounters={existingEncounters}
             players={players}
             onImport={handleImport}
-            onClear={() => setMappedEntities([])}
+            suggestedCampaignName={suggestedCampaignName}
+            onImportCampaign={onImportCampaign}
+            onClear={() => { setMappedEntities([]); setSuggestedCampaignName(''); }}
           />
         )}
       </div>

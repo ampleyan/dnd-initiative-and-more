@@ -2,7 +2,7 @@ import React from 'react';
 import { Menu, ChevronRight, UserPlus, Users, Settings, Keyboard, Undo2, Redo2 } from 'lucide-react';
 import { Routes, Route, Navigate, NavLink } from 'react-router-dom';
 import { CONDITIONS } from './constants';
-import { cn, uuid } from './lib/utils';
+import { cn } from './lib/utils';
 import { useAuth } from './hooks/useAuth';
 import { LoginScreen } from './components/LoginScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -31,7 +31,7 @@ import { getDisplayNames } from './lib/combatantUtils';
 import { getCombatTurnShortcut, isInteractiveShortcutTarget } from './lib/combatShortcuts';
 import { useHueEffects } from './hooks/useHueEffects';
 import { HueEffectName, HueEffectTargets } from './lib/hueEffects';
-import { Combatant, Encounter, Player, EncounterNotes } from './types';
+import { Combatant, Encounter, Player, EncounterNotes, CampaignImportInput } from './types';
 import { api } from './api/client';
 import { SessionBoard } from './components/SessionBoard';
 import { FloatingMusicPlayer } from './components/FloatingMusicPlayer';
@@ -57,6 +57,7 @@ export default function App() {
   const { user, loading: authLoading, login, logout } = useAuth();
   const { preferences, loaded: preferencesLoaded, updatePreferences } = usePreferences(user);
   const [encounterSubtab, setEncounterSubtab] = React.useState<'saved' | 'recent'>('saved');
+  const [creatorCampaignId, setCreatorCampaignId] = React.useState<string>();
 
   const {
     activeTab, setActiveTab,
@@ -122,7 +123,7 @@ export default function App() {
     handleUpdateEncounter,
     handleDeleteMonster,
     handleDeleteAllMonsters,
-    players,
+    players, setPlayers,
     handleImportPlayer,
     handleCreatePlayer,
     handleUpdatePlayer,
@@ -323,33 +324,20 @@ export default function App() {
     updatePreferences(current => ({ ...current, sound: { ...current.sound, muted: value } }));
   }, [setIsMuted, updatePreferences]);
 
+  const campaignPreferenceKey = user ? `lastCampaignId:${user.id}` : null;
   const handleSelectCampaign = React.useCallback((id: string) => {
+    if (campaignPreferenceKey) localStorage.setItem(campaignPreferenceKey, id);
     navigate(`/campaigns/${id}`);
-  }, [navigate]);
+  }, [campaignPreferenceKey, navigate]);
 
-  const handleImportAdventureAsCampaign = React.useCallback(async (
-    name: string,
-    description: string,
-    chapters: Array<{ name: string; encounters: import('./types').Encounter[] }>
-  ) => {
-    const campaign = await handleCreateCampaign(name, description);
-    if (!campaign) return;
-    for (const chapter of chapters) {
-      const session = await handleCreateSession(campaign.id, chapter.name, '', '');
-      if (!session) continue;
-      for (const encounter of chapter.encounters) {
-        const id = encounter.id || uuid();
-        await api.encounters.create({ id, name: encounter.name, currentRound: 1, isEncounterActive: false, backgroundImage: '', youtubeUrl: '', folder: '', sessionId: session.id });
-        if (encounter.combatants?.length) {
-          await Promise.all(encounter.combatants.map(c =>
-            api.combatants.create({ ...c, encounterId: id })
-          ));
-        }
-      }
-    }
-    setSavedEncounters(await api.encounters.list());
-    navigate(`/campaigns/${campaign.id}`);
-  }, [handleCreateCampaign, handleCreateSession, players, navigate, setSavedEncounters]);
+  const handleImportCampaign = async (input: CampaignImportInput) => {
+    const imported = await api.campaigns.import(input);
+    await fetchData();
+    handleSelectCampaign(imported.id);
+  };
+
+  const handleImportAdventureAsCampaign = (name: string, description: string, chapters: CampaignImportInput['chapters']) =>
+    handleImportCampaign({ name, description, chapters });
 
   const handleBackToCampaigns = React.useCallback(() => {
     navigate('/campaigns');
@@ -471,9 +459,25 @@ export default function App() {
   });
 
   if (authLoading) return <div className="min-h-screen bg-surface flex items-center justify-center"><div className="w-6 h-6 border-2 border-primary/40 border-t-primary rounded-full animate-spin" /></div>;
-  if (!user) return <LoginScreen onLogin={login} />;
+  if (!user) return <LoginScreen onLogin={async (username, password) => {
+    const error = await login(username, password);
+    if (!error && !window.location.pathname.startsWith('/player/')) navigate('/campaigns', { replace: true });
+    return error;
+  }} />;
+
+  const handleCampaignAssignment = async (kind: 'encounters' | 'players', ids: string[], campaignId: string | null) => {
+    await api.campaigns.assign(kind, ids, campaignId);
+    if (kind === 'encounters') setSavedEncounters(await api.encounters.list());
+    else setPlayers(await api.players.list());
+  };
 
   const mainContentProps = {
+    onCampaignAssignment: handleCampaignAssignment,
+    onNewCampaignEncounter: (campaignId: string) => {
+      handleNewEncounter(true);
+      setCreatorCampaignId(campaignId);
+      setIsEncounterCreatorOpen(true);
+    },
     optionalFeatures,
     onToggleFeature: (feature: keyof OptionalFeatures, enabled: boolean) => {
       updatePreferences(current => ({ ...current, optionalFeatures: { ...current.optionalFeatures, [feature]: enabled } }));
@@ -574,10 +578,18 @@ export default function App() {
     activeCampaignId,
     sessions,
     onSelectCampaign: handleSelectCampaign,
+    preferredCampaignId: campaignPreferenceKey ? localStorage.getItem(campaignPreferenceKey) : null,
     onBackToCampaigns: handleBackToCampaigns,
-    onCreateCampaign: async (name: string, desc: string, mapImage?: string) => { await handleCreateCampaign(name, desc, mapImage); },
+    onCreateCampaign: async (name: string, desc: string, mapImage?: string) => {
+      const campaign = await handleCreateCampaign(name, desc, mapImage);
+      if (!campaign) throw new Error('Could not create the campaign. Try again.');
+      handleSelectCampaign(campaign.id);
+    },
     onUpdateCampaign: handleUpdateCampaign,
-    onDeleteCampaign: handleDeleteCampaign,
+    onDeleteCampaign: async (id: string) => {
+      await handleDeleteCampaign(id);
+      setPlayers(current => current.map(player => player.campaignId === id ? { ...player, campaignId: null } : player));
+    },
     onCreateSession: async (name: string, date: string, notes: string) => { await handleCreateSession(activeCampaignId!, name, date, notes); },
     onDeleteSession: handleDeleteSession,
     onUpdateSession: handleUpdateSession,
@@ -587,6 +599,7 @@ export default function App() {
     onDeleteEncounters: handleDeleteEncounters,
     onUpdateEncounter: handleUpdateEncounter,
     onImportAdventureAsCampaign: handleImportAdventureAsCampaign,
+    onImportCampaign: handleImportCampaign,
     onUseSpellFromLibrary: (actor: Combatant, action: import('./types').MonsterAction) => openActionModal(action, actor),
     classFeatures, classFeaturesStatus, campaignsLoading,
     handleImportClassFeatures,
@@ -851,7 +864,7 @@ export default function App() {
           )}>
             <ErrorBoundary label="Main Content">
               <Routes>
-                <Route path="/" element={<Navigate to={localStorage.getItem('lastEncounterId') ? `/encounters/${localStorage.getItem('lastEncounterId')}` : '/encounters'} replace />} />
+                <Route path="/" element={<Navigate to="/campaigns" replace />} />
                 <Route path="/dashboard" element={<MainContent {...mainContentProps} activeTab="dashboard" />} />
                 <Route path="/encounters" element={<MainContent {...mainContentProps} activeTab="encounters" />} />
                 <Route path="/encounters/:id" element={<MainContent {...mainContentProps} activeTab="encounters" />} />
@@ -906,11 +919,12 @@ export default function App() {
         {/* Encounter Creator — renders inside main so sidebar stays visible */}
         <EncounterCreator
           isOpen={isEncounterCreatorOpen}
-          onClose={() => setIsEncounterCreatorOpen(false)}
+          onClose={() => { setIsEncounterCreatorOpen(false); setCreatorCampaignId(undefined); }}
           monsters={monsters}
           players={players}
           sounds={sounds}
           initialCombatants={combatants}
+          initialParty={creatorCampaignId ? players.filter(player => player.campaignId === creatorCampaignId) : undefined}
           initialName={encounterName}
           initialFolder={savedEncounters.find(e => e.id === currentEncounterId)?.folder ?? ''}
           initialBackgroundImage={savedEncounters.find(e => e.id === currentEncounterId)?.backgroundImage || activeBackground || ''}
@@ -920,24 +934,26 @@ export default function App() {
           initialAnimationLevel={savedEncounters.find(e => e.id === currentEncounterId)?.animationLevel ?? 'minimal'}
           initialSoundIds={savedEncounters.find(e => e.id === currentEncounterId)?.soundIds ?? []}
           initialHuePreset={savedEncounters.find(e => e.id === currentEncounterId)?.huePreset ?? ''}
-          existingFolders={savedEncounters.map(e => e.folder ?? '').filter(Boolean)}
+          existingFolders={savedEncounters.filter(e => !creatorCampaignId || e.campaignId === creatorCampaignId).map(e => e.folder ?? '').filter(Boolean)}
           onLaunch={async (updatedCombatants, name, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset) => {
-            const saved = await handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset);
+            const saved = await handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset, creatorCampaignId);
             if (!saved) return;
             setCombatants(updatedCombatants);
             setEncounterName(name);
             setIsEncounterCreatorOpen(false);
+            setCreatorCampaignId(undefined);
             setIsInitiativeModalOpen(true);
           }}
           onSave={async (updatedCombatants, name, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset) => {
-            const saved = await handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset);
+            const saved = await handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset, creatorCampaignId);
             if (!saved) return;
             setCombatants(updatedCombatants);
             setEncounterName(name);
             setIsEncounterCreatorOpen(false);
+            setCreatorCampaignId(undefined);
           }}
           onAutoSave={(updatedCombatants, name, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset) => {
-            handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset);
+            handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset, creatorCampaignId);
           }}
         />
 

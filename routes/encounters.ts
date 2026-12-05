@@ -2,6 +2,8 @@ import { Router } from 'express';
 import type { Server } from 'socket.io';
 import { normalizePlayerViewSettings, normalizeWeather } from '../src/lib/playerViewSettings.ts';
 
+import type { CampaignImportInput, Encounter } from '../src/types.ts';
+import { saveImportedPlayer } from './monsters.ts';
 import { updateEncounterTiming } from '../db/encounterTiming.ts';
 
 export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server) {
@@ -157,13 +159,87 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
     });
   });
 
+  router.post('/campaigns/import', (req, res) => {
+    if (!dbAvailable) return res.status(503).json({ error: 'DB not available' });
+    const { name, description, chapters = [], encounters = [], players = [] } = req.body as CampaignImportInput;
+    const named = (value: any) => typeof value?.name === 'string' && value.name.trim().length > 0;
+    const validEncounter = (encounter: any) => named(encounter) && (encounter.combatants === undefined ||
+      (Array.isArray(encounter.combatants) && encounter.combatants.every(named)));
+    if (!named({ name }) || !Array.isArray(chapters) || !Array.isArray(encounters) || !Array.isArray(players) ||
+        !chapters.every(chapter => named(chapter) && Array.isArray(chapter.encounters) && chapter.encounters.every(validEncounter)) ||
+        !encounters.every(validEncounter) || !players.every(named) ||
+        (!encounters.length && !players.length && !chapters.some(chapter => chapter.encounters.length))) {
+      return res.status(400).json({ error: 'A campaign name and at least one valid encounter or character are required.' });
+    }
+
+    const campaignId = crypto.randomUUID();
+    let conflict: string | undefined;
+    const save = db.transaction(() => {
+      db.prepare('INSERT INTO campaigns (id, name, description) VALUES (?, ?, ?)')
+        .run(campaignId, name.trim(), typeof description === 'string' ? description : '');
+      const insert = (encounter: Encounter, sessionId: string | null, chapter?: string) => {
+        const encounterId = crypto.randomUUID();
+        db.prepare(`
+          INSERT INTO encounters (id, name, campaignId, sessionId, folder, difficulty, notes, backgroundImage,
+            youtubeUrl, musicUrl, soundIds, animationLevel, huePreset, backgroundOpacity, panelOpacity,
+            waves, lairActionsEnabled, sceneStart, playerViewSettings, weather)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          encounterId, encounter.name.trim(), campaignId, sessionId, encounter.folder || chapter || '', encounter.difficulty ?? '',
+          JSON.stringify(encounter.notes ?? { general: encounter.description ?? '', rounds: [] }),
+          encounter.backgroundImage ?? '', encounter.youtubeUrl ?? '', encounter.musicUrl ?? '',
+          JSON.stringify(encounter.soundIds ?? []), encounter.animationLevel ?? 'minimal', encounter.huePreset ?? '',
+          encounter.backgroundOpacity ?? 0.22, encounter.panelOpacity ?? 0.92, JSON.stringify(encounter.waves ?? []),
+          encounter.lairActionsEnabled ? 1 : 0, encounter.sceneStart ? JSON.stringify(encounter.sceneStart) : null,
+          JSON.stringify(normalizePlayerViewSettings(encounter.playerViewSettings)), normalizeWeather(encounter.weather),
+        );
+        const copied = (encounter.combatants ?? []).map(combatant => ({ combatant, id: crypto.randomUUID() }));
+        const ids = new Map(copied.filter(row => row.combatant.id).map(row => [row.combatant.id, row.id]));
+        for (const { combatant, id } of copied) {
+          const concentrationTargets = Object.fromEntries(Object.entries(combatant.concentrationTargets ?? {})
+            .filter(([target]) => ids.has(target)).map(([target, conditions]) => [ids.get(target), conditions]));
+          insertCombatant(id, encounterId, {
+            ...combatant, isCurrentTurn: false, ownerId: combatant.ownerId ? ids.get(combatant.ownerId) : undefined,
+            concentrationTargets: combatant.concentrationTargets ? concentrationTargets : undefined,
+          });
+        }
+      };
+      for (const chapter of chapters) {
+        if (!chapter.encounters.length) continue;
+        const sessionId = crypto.randomUUID();
+        db.prepare('INSERT INTO sessions (id, campaignId, name) VALUES (?, ?, ?)').run(sessionId, campaignId, chapter.name.trim());
+        for (const encounter of chapter.encounters) insert(encounter, sessionId, chapter.name);
+      }
+      for (const encounter of encounters) insert(encounter, null);
+      for (const player of players) {
+        const existing = player.dndBeyondId
+          ? db.prepare('SELECT id, campaignId FROM players WHERE dndBeyondId = ?').get(player.dndBeyondId)
+          : player.id ? db.prepare('SELECT id, campaignId FROM players WHERE id = ?').get(player.id) : null;
+        if (existing?.campaignId && existing.campaignId !== campaignId) {
+          conflict = `${player.name} already belongs to another campaign. Unassign that character before importing them here.`;
+          throw new Error(conflict);
+        }
+        if (existing) db.prepare('UPDATE players SET campaignId = ? WHERE id = ?').run(campaignId, existing.id);
+        else saveImportedPlayer(db, player, campaignId, false);
+      }
+    });
+    try {
+      save();
+      res.status(201).json({ id: campaignId, name: name.trim() });
+    } catch (error) {
+      if (conflict) return res.status(409).json({ error: conflict });
+      console.error('[campaigns/import] Could not import campaign', error);
+      res.status(400).json({ error: 'Campaign data could not be saved.' });
+    }
+  });
+
   router.get('/encounters', (req, res) => {
     if (!dbAvailable) return res.json([]);
     const encounters = db.prepare(`
       SELECT e.*, s.name as sessionName, c.name as campaignName, c.id as campaignId 
       FROM encounters e
       LEFT JOIN sessions s ON e.sessionId = s.id
-      LEFT JOIN campaigns c ON s.campaignId = c.id
+      LEFT JOIN campaigns c ON COALESCE(s.campaignId, e.campaignId) = c.id
       ORDER BY e.createdAt DESC
     `).all();
     const allCombatants = db.prepare('SELECT encounterId, type, subtitle, name, avatar FROM combatants').all() as any[];
@@ -190,7 +266,7 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
       SELECT e.*, s.name as sessionName, c.name as campaignName, c.id as campaignId 
       FROM encounters e
       LEFT JOIN sessions s ON e.sessionId = s.id
-      LEFT JOIN campaigns c ON s.campaignId = c.id
+      LEFT JOIN campaigns c ON COALESCE(s.campaignId, e.campaignId) = c.id
       WHERE e.id = ?
     `).get(req.params.id) as any;
     if (!e) return res.status(404).json({ error: 'Not found' });
@@ -199,10 +275,16 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
 
   router.post('/encounters', (req, res) => {
     if (!dbAvailable) return res.status(503).json({ success: false, message: 'DB not available' });
-    const { id, name, currentRound, isEncounterActive, showSummary, backgroundImage, youtubeUrl, musicUrl, folder, difficulty, backgroundOpacity, panelOpacity, sessionId, soundIds, huePreset, animationLevel, waves, playerViewSettings, weather } = req.body;
-    db.prepare('INSERT INTO encounters (id, name, currentRound, isEncounterActive, showSummary, backgroundImage, youtubeUrl, musicUrl, folder, difficulty, backgroundOpacity, panelOpacity, sessionId, soundIds, huePreset, animationLevel, playerViewSettings, weather, combatTiming) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    const { id, name, currentRound, isEncounterActive, showSummary, backgroundImage, youtubeUrl, musicUrl, folder, difficulty, backgroundOpacity, panelOpacity, sessionId, campaignId, soundIds, huePreset, animationLevel, waves, playerViewSettings, weather } = req.body;
+    const session = sessionId ? db.prepare('SELECT campaignId FROM sessions WHERE id = ?').get(sessionId) : null;
+    if (sessionId && !session) return res.status(404).json({ error: 'Session not found.' });
+    const assignedCampaign = session?.campaignId ?? campaignId ?? null;
+    if (assignedCampaign && !db.prepare('SELECT id FROM campaigns WHERE id = ?').get(assignedCampaign)) {
+      return res.status(404).json({ error: 'Campaign not found.' });
+    }
+    db.prepare('INSERT INTO encounters (id, name, currentRound, isEncounterActive, showSummary, backgroundImage, youtubeUrl, musicUrl, folder, difficulty, backgroundOpacity, panelOpacity, sessionId, soundIds, huePreset, animationLevel, playerViewSettings, weather, combatTiming, campaignId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, name, currentRound || 1, isEncounterActive ? 1 : 0, showSummary ? 1 : 0, backgroundImage || '', youtubeUrl || '', musicUrl || '', folder || '', difficulty || '', backgroundOpacity ?? 0.22, panelOpacity ?? 0.92, sessionId || null, soundIds ? JSON.stringify(soundIds) : null, huePreset || '', animationLevel ?? 'minimal', JSON.stringify(normalizePlayerViewSettings(playerViewSettings)), normalizeWeather(weather),
-        isEncounterActive ? JSON.stringify(updateEncounterTiming({ combatTiming: null, isEncounterActive: 0, currentRound: 1 }, true, currentRound || 1, null).clock) : null);
+        isEncounterActive ? JSON.stringify(updateEncounterTiming({ combatTiming: null, isEncounterActive: 0, currentRound: 1 }, true, currentRound || 1, null).clock) : null, assignedCampaign);
     io.emit('encounter-updated', { encounterId: id });
     if (waves) db.prepare('UPDATE encounters SET waves = ? WHERE id = ?').run(JSON.stringify(waves), id);
     res.status(201).json({ id, name });
@@ -212,6 +294,13 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
     if (!dbAvailable) return res.status(503).json({ success: false, message: 'DB not available' });
     const existing = db.prepare('SELECT * FROM encounters WHERE id = ?').get(req.params.id) as any;
     if (!existing) return res.status(404).json({ error: 'Encounter not found' });
+    const previousSession = existing.sessionId
+      ? db.prepare('SELECT campaignId FROM sessions WHERE id = ?').get(existing.sessionId)
+      : null;
+    const sessionId = req.body.sessionId === undefined ? existing.sessionId : req.body.sessionId;
+    const session = sessionId ? db.prepare('SELECT campaignId FROM sessions WHERE id = ?').get(sessionId) : null;
+    if (req.body.sessionId != null && !session) return res.status(404).json({ error: 'Session not found.' });
+    const campaignId = session?.campaignId ?? previousSession?.campaignId ?? existing.campaignId;
     const {
       name = existing.name, currentRound = existing.currentRound,
       currentTurnIndex = existing.currentTurnIndex, isEncounterActive = existing.isEncounterActive,
@@ -251,7 +340,7 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
           encounterStats = ?, combatTiming = ?, folder = ?, completedAt = ?, difficulty = ?,
           backgroundOpacity = ?, panelOpacity = ?, soundIds = ?, huePreset = ?, animationLevel = ?,
           trackingData = ?, favorite = ?, lairActionsEnabled = ?, notes = ?, waves = ?, playerViewSettings = ?, weather = ?,
-          budget = ?, variants = ?, sceneStart = ?
+          budget = ?, variants = ?, sceneStart = ?, sessionId = ?, campaignId = ?
       WHERE id = ?
     `).run(
       name, currentRound, currentTurnIndex, isEncounterActive ? 1 : 0,
@@ -259,7 +348,7 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
       statsJson, clockJson, folder, completedAt, difficulty,
       backgroundOpacity, panelOpacity, soundIdsJson, huePreset, animationLevel,
       trackingJson, favorite ? 1 : 0, lairActionsEnabled ? 1 : 0, notesJson, wavesJson, playerViewSettingsJson, normalizeWeather(weather),
-      budgetJson, variantsJson, sceneStartJson, req.params.id
+      budgetJson, variantsJson, sceneStartJson, sessionId, campaignId, req.params.id
     );
     io.to(`encounter:${req.params.id}`).emit('encounter-updated', { encounterId: req.params.id });
     res.json({ success: true, encounterStats: stats });
@@ -330,6 +419,16 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
     res.json({ success: true, [hidden ? 'concealed' : 'revealed']: updated });
   });
 
+  const insertCombatant = (id: string, encounterId: string, combatant: any) => {
+    db.prepare(`
+      INSERT OR REPLACE INTO combatants (id, encounterId, name, initiative, hp_current, hp_max, tempHp, ac, speed, subtitle, avatar, type, isCurrentTurn, isFriendly, conditions, tags, customTagDescriptions, conditionTimers, concentratingOn, concentrationTargets, deathSaves, stats, actions, abilities, spells, ownerId, playerId, vulnerabilities, resistances, damageImmunities, conditionImmunities, spellSlots, featureUses, spellIds, featureIds, legendaryActions, polymorph_form)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id, encounterId, ...combatantValues(combatant)
+    );
+    db.prepare('UPDATE combatants SET hidden = ?, waveId = ? WHERE id = ?').run(combatant.hidden ? 1 : 0, combatant.waveId ?? 'default', id);
+  };
+
   router.post('/combatants', (req, res) => {
     if (!dbAvailable) return res.status(503).json({ success: false, message: 'DB not available' });
     const { id, encounterId, name } = req.body;
@@ -343,13 +442,7 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
       }
     }
 
-    db.prepare(`
-      INSERT OR REPLACE INTO combatants (id, encounterId, name, initiative, hp_current, hp_max, tempHp, ac, speed, subtitle, avatar, type, isCurrentTurn, isFriendly, conditions, tags, customTagDescriptions, conditionTimers, concentratingOn, concentrationTargets, deathSaves, stats, actions, abilities, spells, ownerId, playerId, vulnerabilities, resistances, damageImmunities, conditionImmunities, spellSlots, featureUses, spellIds, featureIds, legendaryActions, polymorph_form)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      id, encounterId, ...combatantValues(req.body)
-    );
-    db.prepare('UPDATE combatants SET hidden = ?, waveId = ? WHERE id = ?').run(req.body.hidden ? 1 : 0, req.body.waveId ?? 'default', id);
+    insertCombatant(id, encounterId, req.body);
     io.to(`encounter:${encounterId}`).emit('encounter-updated', { encounterId });
     res.status(201).json({ success: true });
   });

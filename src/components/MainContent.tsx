@@ -25,6 +25,8 @@ import { BackupPanel } from './BackupPanel';
 import { AuthUser } from '../hooks/useAuth';
 import { HueEffectName, HueEffectTargets } from '../lib/hueEffects';
 import { CampaignView } from './CampaignView';
+import type { CampaignImportInput } from '../types';
+import type { AssignCampaign } from './CampaignAssignment';
 import { SessionView } from './SessionView';
 import { SpellsScreen } from './SpellsScreen';
 import { AbilitiesScreen } from './AbilitiesScreen';
@@ -218,8 +220,11 @@ interface MainContentProps {
   currentUser?: AuthUser | null;
   onLogout?: () => void;
   campaigns?: Campaign[];
+  onCampaignAssignment?: AssignCampaign;
+  onNewCampaignEncounter?: (campaignId: string) => void;
   activeCampaignId?: string | null;
   campaignsLoading?: boolean;
+  preferredCampaignId?: string | null;
   classFeaturesStatus?: 'loading' | 'ready' | 'error';
   sessions?: Session[];
   onSelectCampaign?: (id: string) => void;
@@ -271,6 +276,7 @@ interface MainContentProps {
   onToggleHueTarget?: (name: HueEffectName, target: 'players' | 'monsters', v: boolean) => void;
   onUseSpellFromLibrary?: (actor: Combatant, action: import('../types').MonsterAction) => void;
   onDeleteEncounters?: (ids: string[]) => void;
+  onImportCampaign?: (input: CampaignImportInput) => Promise<void>;
   onImportAdventureAsCampaign?: (name: string, description: string, chapters: Array<{ name: string; encounters: Encounter[] }>) => Promise<void>;
   sounds?: import('../types').Sound[];
   onAddSound?: (data: FormData) => Promise<void>;
@@ -394,11 +400,14 @@ export const MainContent: React.FC<MainContentProps> = ({
   campaigns,
   activeCampaignId,
   campaignsLoading,
+  preferredCampaignId,
   classFeaturesStatus,
   sessions,
   onSelectCampaign,
   onBackToCampaigns,
   onCreateCampaign,
+  onCampaignAssignment,
+  onNewCampaignEncounter,
   onUpdateCampaign,
   onDeleteCampaign,
   onCreateSession,
@@ -411,6 +420,7 @@ export const MainContent: React.FC<MainContentProps> = ({
   onUseSpellFromLibrary,
   onDeleteEncounters,
   onImportAdventureAsCampaign,
+  onImportCampaign,
   classFeatures,
   onImportClassFeatures,
   currentUser,
@@ -608,6 +618,8 @@ export const MainContent: React.FC<MainContentProps> = ({
             <EncounterVault
               encounters={savedEncounters}
               players={players}
+              campaigns={campaigns}
+              onCampaignAssignment={onCampaignAssignment}
               onLoadEncounter={handleLoadEncounter}
               loadingEncounterId={loadingEncounterId}
               onNewEncounter={() => {
@@ -1261,6 +1273,8 @@ export const MainContent: React.FC<MainContentProps> = ({
               players={players}
               spells={spells}
               classFeatures={classFeatures}
+              campaigns={campaigns}
+              onCampaignAssignment={onCampaignAssignment}
               destinationName={currentEncounterId || combatants.length ? encounterName : undefined}
               onAddToEncounter={handleAddMonsterToEncounter}
               onAddPlayer={handleAddPlayerToEncounter}
@@ -1385,6 +1399,7 @@ export const MainContent: React.FC<MainContentProps> = ({
               classFeatures={classFeatures ?? []}
               onImportEncountersFromAdventure={handleImportEncounters}
               onImportAdventureAsCampaign={onImportAdventureAsCampaign}
+              onImportCampaign={onImportCampaign}
               onImportClassFeatures={onImportClassFeatures}
               existingEncounters={savedEncounters}
             />
@@ -1467,6 +1482,8 @@ export const MainContent: React.FC<MainContentProps> = ({
             <CampaignView
               campaigns={campaigns ?? []}
               players={players}
+              loading={campaignsLoading}
+              preferredCampaignId={preferredCampaignId}
               isEncounterActive={isEncounterActive}
               currentEncounterName={encounterName}
               currentEncounterId={currentEncounterId}
@@ -1487,7 +1504,12 @@ export const MainContent: React.FC<MainContentProps> = ({
           )}
           {activeTab === 'campaigns' && selectedCampaign && (
             <SessionView
+              key={selectedCampaign.id}
               campaign={selectedCampaign}
+              campaigns={campaigns ?? []}
+              onCampaignAssignment={onCampaignAssignment}
+              onNewCampaignEncounter={onNewCampaignEncounter}
+              onCreateCharacter={onCreatePlayer}
               sessions={sessions ?? []}
               players={players}
               allEncounters={savedEncounters}
