@@ -17,9 +17,9 @@ interface Scene {
 }
 
 interface Props {
-  onStageEntities: (entities: MappedEntity[]) => void;
+  onStageEntities: (entities: MappedEntity[], campaignName?: string) => void;
   onImportScene?: (scene: { name: string; backgroundImg: string }) => void;
-  onImportEncounters?: (encounters: ParsedEncounter[]) => void;
+  onImportEncounters?: (encounters: ParsedEncounter[], worldName?: string) => void;
   currentEncounterId?: string | null;
 }
 
@@ -280,7 +280,7 @@ export const FoundryImport: React.FC<Props> = ({ onStageEntities, onImportScene,
         setError('No encounter tables found in selected journals');
         return;
       }
-      onImportEncounters(encounters);
+      onImportEncounters(encounters, worlds.find(world => world.id === selectedWorld)?.title ?? selectedWorld);
       setSelectedJournals(new Set());
     } catch (e: any) {
       setError(e.message ?? 'Journal import failed');
@@ -381,7 +381,7 @@ export const FoundryImport: React.FC<Props> = ({ onStageEntities, onImportScene,
         format: 'Foundry VTT',
         status: 'detected' as const,
         data: player,
-      })));
+      })), worlds.find(world => world.id === selectedWorld)?.title ?? selectedWorld);
       setSelectedChars(new Set());
     } catch (e: any) {
       setError(e.message ?? 'Player import failed');

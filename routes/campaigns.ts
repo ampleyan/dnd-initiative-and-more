@@ -32,7 +32,38 @@ export function createCampaignsRouter(db: any, dbAvailable: boolean) {
 
   router.delete('/campaigns/:id', (req, res) => {
     if (!dbAvailable) return res.status(503).json({ success: false });
-    db.prepare('DELETE FROM campaigns WHERE id = ?').run(req.params.id);
+    db.transaction(() => {
+      db.prepare('UPDATE encounters SET sessionId = NULL WHERE sessionId IN (SELECT id FROM sessions WHERE campaignId = ?)').run(req.params.id);
+      db.prepare('DELETE FROM campaigns WHERE id = ?').run(req.params.id);
+    })();
+    res.json({ success: true });
+  });
+
+  router.put('/campaign-assignments', (req, res) => {
+    if (!dbAvailable) return res.status(503).json({ error: 'DB not available' });
+    const { campaignId, kind, ids } = req.body;
+    if ((kind !== 'encounters' && kind !== 'players') ||
+        !Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string' || !id) ||
+        (campaignId !== null && (typeof campaignId !== 'string' || !campaignId))) {
+      return res.status(400).json({ error: 'Choose a campaign and at least one record.' });
+    }
+    if (campaignId && !db.prepare('SELECT id FROM campaigns WHERE id = ?').get(campaignId)) {
+      return res.status(404).json({ error: 'Campaign not found.' });
+    }
+
+    const read = kind === 'encounters'
+      ? db.prepare('SELECT e.id, s.campaignId AS sessionCampaignId FROM encounters e LEFT JOIN sessions s ON s.id = e.sessionId WHERE e.id = ?')
+      : db.prepare('SELECT id FROM players WHERE id = ?');
+    const update = db.prepare(`UPDATE ${kind} SET campaignId = ? WHERE id = ?`);
+    const status = db.transaction(() => {
+      const records = [...new Set<string>(ids)].map(id => read.get(id));
+      if (records.some(record => !record)) return 404;
+      if (records.some(record => record.sessionCampaignId && record.sessionCampaignId !== campaignId)) return 409;
+      for (const record of records) update.run(campaignId, record.id);
+      return 200;
+    })();
+    if (status === 404) return res.status(status).json({ error: 'A selected record was not found.' });
+    if (status === 409) return res.status(status).json({ error: 'Unlink the encounter from its session before moving it to another campaign.' });
     res.json({ success: true });
   });
 
@@ -60,7 +91,10 @@ export function createCampaignsRouter(db: any, dbAvailable: boolean) {
 
   router.delete('/sessions/:id', (req, res) => {
     if (!dbAvailable) return res.status(503).json({ success: false });
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(req.params.id);
+    db.transaction(() => {
+      db.prepare('UPDATE encounters SET campaignId = (SELECT campaignId FROM sessions WHERE id = ?), sessionId = NULL WHERE sessionId = ?').run(req.params.id, req.params.id);
+      db.prepare('DELETE FROM sessions WHERE id = ?').run(req.params.id);
+    })();
     res.json({ success: true });
   });
 

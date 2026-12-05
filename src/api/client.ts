@@ -11,7 +11,7 @@ import type {
   Player,
   Spell,
   Sound,
-  Campaign,
+  Campaign, CampaignImportInput,
   Session,
   ClassFeature,
 } from '../types';
@@ -178,6 +178,9 @@ export const sounds = {
 // ── Campaigns & Sessions ──────────────────────────────────────────────────────
 
 export const campaigns = {
+  import: (data: CampaignImportInput) => post<Campaign>('/api/campaigns/import', data),
+  assign: (kind: 'encounters' | 'players', ids: string[], campaignId: string | null) =>
+    put<{ success: boolean }>('/api/campaign-assignments', { kind, ids, campaignId }),
   list:   () => get<Campaign[]>('/api/campaigns'),
   create: (data: Partial<Campaign>) => post<Campaign>('/api/campaigns', data),
   update: (id: string, data: Partial<Campaign>) => put<Campaign>(`/api/campaigns/${id}`, data),

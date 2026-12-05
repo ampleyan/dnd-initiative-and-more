@@ -179,6 +179,8 @@ export interface MonsterTemplate {
 }
 
 export interface Player {
+  imported_from?: string | null;
+  campaignId?: string | null;
   id: string;
   name: string;
   dndBeyondId?: string;
@@ -318,7 +320,7 @@ export interface Encounter {
   folder?: string;
   sessionId?: string | null;
   sessionName?: string;
-  campaignId?: string;
+  campaignId?: string | null;
   campaignName?: string;
   encounterStats?: EncounterStats | null;
   trackingData?: Record<string, { damageTaken: number; healingReceived: number; damageDone: number; kills: number; name: string; type: string }>;
@@ -358,6 +360,14 @@ export interface Sound {
   isFavorite: number;
   createdAt: string;
 }
+export interface CampaignImportInput {
+  name: string;
+  description?: string;
+  chapters?: { name: string; encounters: Encounter[] }[];
+  encounters?: Encounter[];
+  players?: Partial<Player>[];
+}
+
 export interface Campaign {
   id: string;
   name: string;

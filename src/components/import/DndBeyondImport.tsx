@@ -9,7 +9,7 @@ import { MappedEntity } from './helpers';
 
 interface DndBeyondImportProps {
   players: Player[];
-  onStageEntities: (entities: MappedEntity[]) => void;
+  onStageEntities: (entities: MappedEntity[], campaignName?: string) => void;
   onUpdatePlayer: (id: string, updates: Partial<Player>) => Promise<any>;
   onRemovePlayer: (id: string) => Promise<void>;
 }
@@ -57,6 +57,8 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
   const [ddbError, setDdbError] = useState('');
   const [campaignUrl, setCampaignUrl] = useState('');
   const [cobaltToken, setCobaltToken] = useState(() => localStorage.getItem('ddb_cobalt_token') ?? '');
+  const [campaignName, setCampaignName] = useState('');
+  const [stagingCampaign, setStagingCampaign] = useState(false);
   const [campaignLoading, setCampaignLoading] = useState(false);
   const [requiresCobalt, setRequiresCobalt] = useState(false);
   const [campaignError, setCampaignError] = useState<string | null>(null);
@@ -71,16 +73,30 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
 
   const DEFAULT_PARTY_IDS = ['153118837', '153118241', '153117278', '153116510', '155606059'];
 
-  const stageDndPlayer = async (dndBeyondId: string, cobaltSession?: string) => {
+  const readDndPlayer = async (dndBeyondId: string, cobaltSession?: string): Promise<MappedEntity> => {
     const character = await api.dndBeyond.importCharacter(dndBeyondId, cobaltSession) as Partial<Player>;
-    onStageEntities([{
+    return {
       id: `ddb-${dndBeyondId}-${Math.random().toString(36).slice(2)}`,
       name: character.name || `D&D Beyond character ${dndBeyondId}`,
-      type: 'Player',
-      format: 'D&D Beyond',
-      status: 'detected',
+      type: 'Player', format: 'D&D Beyond', status: 'detected',
       data: { ...character, dndBeyondId, importCobaltSession: cobaltSession },
-    }]);
+    };
+  };
+
+  const stageDndPlayer = async (dndBeyondId: string, cobaltSession?: string) => {
+    onStageEntities([await readDndPlayer(dndBeyondId, cobaltSession)]);
+  };
+
+  const stageCampaign = async (roster: Player[], asCampaign: boolean) => {
+    setStagingCampaign(true);
+    setCampaignError(null);
+    const results = await Promise.allSettled(roster.flatMap(player => player.dndBeyondId
+      ? [readDndPlayer(player.dndBeyondId, cobaltToken || cobaltSession || undefined)] : []));
+    const staged = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    if (staged.length) onStageEntities(staged, asCampaign ? campaignName : undefined);
+    const missing = roster.length - staged.length;
+    if (missing) setCampaignError(`Could not read ${missing} of ${roster.length} characters. Check the campaign credentials and try again.`);
+    setStagingCampaign(false);
   };
 
   const handleImportDefaultParty = async () => {
@@ -141,12 +157,17 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
     setCampaignLoading(true);
     setCampaignError(null);
     setRequiresCobalt(false);
+    setCampaignCharacters([]);
+    setCampaignName('');
     try {
-      const data = await api.dndBeyond.campaignCharacters({ joinCode: campaignUrl, cobaltToken: cobaltToken || undefined }) as { requiresAuth?: boolean; error?: string; characters?: unknown[] };
+      const data = await api.dndBeyond.campaignCharacters({ joinCode: campaignUrl, cobaltToken: cobaltToken || cobaltSession || undefined }) as { requiresAuth?: boolean; error?: string; characters?: Player[]; name?: string; missing?: number };
       if (data.requiresAuth) { setRequiresCobalt(true); return; }
       if (data.error) throw new Error(data.error);
       if (cobaltToken) localStorage.setItem('ddb_cobalt_token', cobaltToken);
-      setCampaignCharacters((data.characters ?? []) as Player[]);
+      setCampaignCharacters(data.characters ?? []);
+      setCampaignName(data.name || 'D&D Beyond campaign');
+      if (data.missing) setCampaignError(`D&D Beyond did not return ${data.missing} characters. Check that the account can view their sheets.`);
+      else if (!data.characters?.length) setCampaignError('No characters were found in this campaign.');
       const entry = { url: campaignUrl, lastFetched: new Date().toISOString() };
       setRecentCampaigns(prev => {
         const updated = [entry, ...prev.filter(c => c.url !== campaignUrl)].slice(0, 5);
@@ -288,13 +309,15 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
           )}
           <div className="flex gap-2">
             <input
-              type="url"
+              type="text"
+              aria-label="D&D Beyond campaign link or ID"
+              disabled={campaignLoading || stagingCampaign}
               value={campaignUrl}
-              onChange={e => setCampaignUrl(e.target.value)}
+              onChange={e => { setCampaignUrl(e.target.value); setCampaignCharacters([]); setCampaignError(null); }}
               placeholder="https://www.dndbeyond.com/campaigns/join/..."
               className="flex-1 px-3 py-2 rounded-lg bg-surface-container-high border border-outline-variant/20 text-on-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             />
-            <button onClick={handleFetchCampaign} disabled={campaignLoading || !campaignUrl.trim()} className="px-3 py-2 rounded-lg bg-primary text-on-primary font-semibold text-sm disabled:opacity-50 hover:opacity-90">
+            <button onClick={handleFetchCampaign} disabled={campaignLoading || stagingCampaign || !campaignUrl.trim()} className="px-3 py-2 rounded-lg bg-primary text-on-primary font-semibold text-sm disabled:opacity-50 hover:opacity-90">
               {campaignLoading ? 'Fetching…' : 'Fetch'}
             </button>
           </div>
@@ -302,7 +325,7 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
             <div className="space-y-2">
               <p className="text-xs text-amber-400">Characters are private — paste your CobaltSession cookie.</p>
               <div className="flex gap-2">
-                <input type="text" autoComplete="off" value={cobaltToken} onChange={e => setCobaltToken(e.target.value)} placeholder="CobaltSession value" className="flex-1 px-3 py-2 rounded-lg bg-surface-container-high border border-amber-500/30 text-on-surface text-sm focus:outline-none" />
+                <input type="password" autoComplete="off" value={cobaltToken} onChange={e => setCobaltToken(e.target.value)} placeholder="CobaltSession value" className="flex-1 px-3 py-2 rounded-lg bg-surface-container-high border border-amber-500/30 text-on-surface text-sm focus:outline-none" />
                 <button onClick={handleFetchCampaign} disabled={campaignLoading} className="px-3 py-2 rounded-lg bg-amber-600 text-white font-semibold text-sm disabled:opacity-50">Retry</button>
               </div>
             </div>
@@ -312,14 +335,7 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <p className="text-xs text-outline font-bold uppercase tracking-widest">{campaignCharacters.length} Characters Found</p>
-                <div className="flex gap-3">
-                  <button 
-                    onClick={() => Promise.all(campaignCharacters.map(character => character.dndBeyondId ? stageDndPlayer(character.dndBeyondId, cobaltToken || undefined) : Promise.resolve()))}
-                    className="text-[10px] text-primary hover:underline font-bold uppercase tracking-wider"
-                  >
-                    Review All
-                  </button>
-                </div>
+
               </div>
               {campaignCharacters.map((char: Player) => (
                 <div key={char.id} className="flex items-center gap-3 p-2.5 rounded-lg bg-surface-container-high border border-outline-variant/10">
@@ -328,13 +344,13 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
                     <p className="text-sm font-bold truncate">{char.name}</p>
                     <p className="text-[10px] text-outline">{char.subtitle}</p>
                   </div>
-                  <button onClick={() => char.dndBeyondId && stageDndPlayer(char.dndBeyondId, cobaltToken || undefined)} className="px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-xs font-semibold border border-primary/20 hover:bg-primary/20">
+                  <button disabled={stagingCampaign} onClick={() => stageCampaign([char], false)} className="px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-xs font-semibold border border-primary/20 hover:bg-primary/20">
                     Review
                   </button>
                 </div>
               ))}
-              <button onClick={() => Promise.all(campaignCharacters.map(character => character.dndBeyondId ? stageDndPlayer(character.dndBeyondId, cobaltToken || undefined) : Promise.resolve()))} className="w-full py-2 rounded-lg bg-primary text-on-primary font-semibold text-sm hover:opacity-90">
-                Review All ({campaignCharacters.length})
+              <button disabled={stagingCampaign} onClick={() => stageCampaign(campaignCharacters, true)} className="w-full py-2 rounded-lg bg-primary text-on-primary font-semibold text-sm hover:opacity-90">
+                {stagingCampaign ? 'Reading character sheets…' : `Review campaign (${campaignCharacters.length})`}
               </button>
             </div>
           )}

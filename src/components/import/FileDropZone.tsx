@@ -1,96 +1,75 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { UploadCloud } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { MappedEntity, processJson } from './helpers';
 import { parseFoundryJournal } from '../../lib/adventureParser';
+import { uuid } from '../../lib/utils';
 
 interface FileDropZoneProps {
-  onEntitiesParsed: (entities: MappedEntity[]) => void;
+  onEntitiesParsed: (entities: MappedEntity[], campaignName?: string) => void;
 }
 
 export const FileDropZone = React.memo<FileDropZoneProps>(({ onEntitiesParsed }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [isJournalFile, setIsJournalFile] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = () => {
-    setIsDragging(false);
-  };
-
-  const handleDrop = useCallback(async (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-
-    const file = e.dataTransfer.files[0];
-    if (file && file.type === 'application/json') {
-      const reader = new FileReader();
-      reader.onload = async (event) => {
-        try {
-          const content = event.target?.result as string;
-          const json = JSON.parse(content);
-
-          if (isJournalFile) {
-            const encounters = parseFoundryJournal(content);
-            if (encounters.length > 0) {
-              const mapped = encounters.map(enc => ({
-                id: enc.id || Math.random().toString(36).substr(2, 9),
-                name: enc.name,
-                type: 'Encounter',
-                format: 'Foundry Journal',
-                status: 'detected' as const,
-                data: enc,
-              }));
-              onEntitiesParsed(mapped);
-            }
-          } else {
-            const entities = await processJson(json);
-            onEntitiesParsed(entities);
-          }
-        } catch (err) {
-          console.error("Failed to parse JSON", err);
-        }
-      };
-      reader.readAsText(file);
+  async function importFile(file?: File) {
+    if (!file) return;
+    setError('');
+    try {
+      const content = await file.text();
+      const json = JSON.parse(content);
+      const entities = isJournalFile
+        ? parseFoundryJournal(content).map((encounter): MappedEntity => ({
+          id: encounter.id || uuid(),
+          name: encounter.name,
+          type: 'Encounter',
+          format: 'Foundry Journal',
+          status: 'detected',
+          data: encounter,
+        }))
+        : await processJson(json);
+      if (!entities.length) {
+        setError(isJournalFile ? 'No encounter tables were found in this journal.' : 'No supported records were found in this file.');
+        return;
+      }
+      onEntitiesParsed(entities);
+    } catch {
+      setError('Could not read the file. Choose a valid JSON export.');
     }
-  }, [isJournalFile, onEntitiesParsed]);
+  }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-4 bg-surface-container-low p-2.5 rounded-xl border border-white/5">
-        <label className="flex items-center gap-2 cursor-pointer group">
-          <div
-            onClick={() => setIsJournalFile(!isJournalFile)}
-            className={`relative w-8 h-4 rounded-full transition-colors ${isJournalFile ? 'bg-primary' : 'bg-surface-container-highest border border-outline/30'}`}
-          >
-            <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-transform ${isJournalFile ? 'translate-x-4' : 'translate-x-0.5'}`} />
-          </div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-outline group-hover:text-on-surface">Foundry Journal Mode</span>
-        </label>
-        <p className="text-[9px] text-outline italic">Enables parsing of Foundry VTT Journal JSON exports</p>
-      </div>
-      <div
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
+      <label className="flex min-h-11 items-center gap-2 rounded-xl bg-surface-container-low px-3 text-sm">
+        <input type="checkbox" checked={isJournalFile} onChange={event => setIsJournalFile(event.target.checked)} />
+        Foundry journal mode
+      </label>
+      <label
+        onDragOver={event => { event.preventDefault(); setIsDragging(true); }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={event => { event.preventDefault(); setIsDragging(false); void importFile(event.dataTransfer.files[0]); }}
         className={cn(
-          "relative h-36 rounded-2xl border-2 border-dashed transition-all flex items-center justify-center gap-4 cursor-pointer",
-          isDragging ? "border-primary bg-primary/5" : "border-white/10 bg-surface-container-low hover:border-white/20"
+          'relative flex min-h-28 cursor-pointer items-center justify-center gap-4 rounded-2xl border-2 border-dashed focus-within:ring-2 focus-within:ring-primary',
+          isDragging ? 'border-primary bg-primary/5' : 'border-white/10 bg-surface-container-low hover:border-white/20',
         )}
       >
-        <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center transition-all", isDragging ? "bg-primary text-on-primary" : "bg-white/5 text-outline")}>
-          <UploadCloud className="w-5 h-5" />
-        </div>
-        <div>
-          <p className="text-sm font-bold">{isDragging ? 'Drop to import' : 'Drop JSON file here'}</p>
-          <p className="text-[11px] text-outline opacity-60">
-            {isJournalFile ? 'Foundry VTT Journal JSON' : 'Improved Initiative, 5etools, generic JSON'}
-          </p>
-        </div>
-      </div>
+        <input type="file" accept=".json,application/json" aria-label="Choose a JSON file" className="sr-only"
+          onChange={event => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            void importFile(file);
+          }} />
+        <UploadCloud className="size-5 text-primary" aria-hidden="true" />
+        <span>
+          <span className="block text-sm font-bold">Choose or drop a JSON file</span>
+          <span className="text-xs text-on-surface-variant">
+            {isJournalFile ? 'Foundry VTT journal export' : 'Improved Initiative or supported 5etools JSON'}
+          </span>
+        </span>
+      </label>
+      {error && <p role="alert" className="text-sm text-error">{error}</p>}
     </div>
   );
 });

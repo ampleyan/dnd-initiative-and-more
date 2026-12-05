@@ -246,6 +246,14 @@ export function initDatabase(): { db: any; dbAvailable: boolean } {
       );
     `);
 
+    for (const table of ['encounters', 'players']) {
+      try {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN campaignId TEXT REFERENCES campaigns(id) ON DELETE SET NULL`);
+      } catch (e: any) {
+        if (!/duplicate column/i.test(e.message)) throw e;
+      }
+    }
+
     try { db.exec("ALTER TABLE campaigns ADD COLUMN mapImage TEXT DEFAULT ''"); } catch (e: any) { if (!/duplicate column|already exists/i.test(e.message)) throw e; }
 
     db.exec(`

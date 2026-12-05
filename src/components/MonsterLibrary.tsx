@@ -1,10 +1,11 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { Search, Star, ChevronDown, X, Eye, Plus, Edit2, SlidersHorizontal, User, Copy, Trash2, Save, Sparkles, Shield } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { MonsterTemplate, Player, Spell, ClassFeature, FeatureUses } from '../types';
+import { Campaign, MonsterTemplate, Player, Spell, ClassFeature, FeatureUses } from '../types';
 import { parseFeatureUses } from '../lib/featureUsesParser';
 import { useMonsterFilter } from '../hooks/useMonsterFilter';
 import { AvatarImg } from './AvatarImg';
+import { CampaignAssignment, CampaignFilter, matchesCampaign, type AssignCampaign } from './CampaignAssignment';
 import { MonsterDetailPanel } from './MonsterDetailPanel';
 
 const FAVORITES_KEY = 'monster_library_favorites';
@@ -224,6 +225,8 @@ interface MonsterLibraryProps {
   onUpdatePlayer: (id: string, updates: Partial<Player>) => Promise<any>;
   isSaving?: boolean;
   destinationName?: string;
+  campaigns?: Campaign[];
+  onCampaignAssignment?: AssignCampaign;
 }
 
 const PAGE_SIZE = 48;
@@ -242,16 +245,18 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
   onRemovePlayer,
   onUpdatePlayer,
   isSaving,
-  destinationName,
+  destinationName, campaigns = [], onCampaignAssignment,
 }) => {
   const monsterFilter = useMonsterFilter(monsters);
   const [selectedMonster, setSelectedMonster] = useState<MonsterTemplate | null>(null);
   const [favorites, setFavorites] = useState<Set<string>>(() => loadFavorites());
   const [collectionFilter, setCollectionFilter] = useState<CollectionFilter>('players');
   const [playerSearch, setPlayerSearch] = useState('');
+  const [campaignFilter, setCampaignFilter] = useState('');
+  const [assigningCampaign, setAssigningCampaign] = useState(false);
   const viewingPlayers = collectionFilter === 'players';
   const playerQuery = playerSearch.trim().toLowerCase();
-  const displayedPlayers = players.filter(player => player.name.toLowerCase().includes(playerQuery));
+  const displayedPlayers = players.filter(player => matchesCampaign(player, campaignFilter) && player.name.toLowerCase().includes(playerQuery));
 
   const [sortBy, setSortBy] = useState<SortBy>('name');
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
@@ -360,6 +365,18 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
           <h2 className="text-lg font-bold text-on-surface">Library</h2>
           <p className="text-sm text-on-surface-variant">Adding to <strong className="text-on-surface">{destinationName ?? 'the encounter draft'}</strong></p>
         </header>
+
+        {viewingPlayers && campaigns.length > 0 && (
+          <div className="flex flex-wrap gap-2 px-4 pt-3">
+            <CampaignFilter campaigns={campaigns} value={campaignFilter} onChange={setCampaignFilter} />
+            {onCampaignAssignment && <button type="button" onClick={() => setAssigningCampaign(true)}
+              className="rounded-lg bg-primary/10 px-3 text-sm font-semibold text-primary">Assign to campaign</button>}
+          </div>
+        )}
+        {assigningCampaign && onCampaignAssignment && (
+          <CampaignAssignment title="Assign characters to campaign" records={displayedPlayers} campaigns={campaigns}
+            onAssign={(ids, campaignId) => onCampaignAssignment('players', ids, campaignId)} onClose={() => setAssigningCampaign(false)} />
+        )}
 
         {/* Filter bar */}
         <div className="relative z-20 flex flex-wrap items-center gap-3 p-4 border-b border-outline-variant/10 flex-shrink-0  bg-surface-container-low rounded-t-2xl">
@@ -618,8 +635,8 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
           {collectionFilter === 'players' ? (
             displayedPlayers.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-48 text-outline">
-                <p className="font-bold text-sm">{playerQuery ? 'No matching players' : 'No players yet'}</p>
-                {!playerQuery && <p className="text-xs mt-1">Import players from D&amp;D Beyond in the Import tab</p>}
+                <p className="font-bold text-sm">{playerQuery || campaignFilter ? 'No matching characters' : 'No characters yet'}</p>
+                {!playerQuery && !campaignFilter && <p className="text-xs mt-1">Import players from D&amp;D Beyond in the Import tab</p>}
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3">
@@ -630,11 +647,14 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
                       <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
                         <div className="px-2 py-0.5 bg-black/70 backdrop-blur-sm rounded-full text-[10px] font-black text-white">PC</div>
-                        <div className="px-2 py-0.5 backdrop-blur-sm rounded-full text-[10px] font-bold border bg-sky-500/20 text-sky-300 border-sky-500/30">D&amp;D Beyond</div>
+                        <div className="px-2 py-0.5 backdrop-blur-sm rounded-full text-[10px] font-bold border bg-sky-500/20 text-sky-300 border-sky-500/30" >{player.imported_from === 'foundry' ? 'Foundry' : player.imported_from === 'ddb' || /^\d+$/.test(player.dndBeyondId ?? '') ? 'D&D Beyond' : 'Manual'}</div>
                       </div>
                       <div className="absolute bottom-0 left-0 right-0 p-2.5">
                         <p className="text-white font-headline font-bold text-sm leading-tight truncate">{player.name}</p>
                         <p className="text-white/60 text-[10px] truncate">{player.subtitle || 'Player Character'}</p>
+                        {campaigns.length > 0 && <p className="truncate text-[10px] font-semibold text-white/85">
+                          {campaigns.find(campaign => campaign.id === player.campaignId)?.name ?? 'Unassigned'}
+                        </p>}
                       </div>
                     </div>
                     <div className="flex items-center justify-between px-3 py-2 bg-surface-container">

@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Plus, Play, Users, Skull, Swords, Clock, Zap, ChevronDown, ChevronRight, LayoutGrid, List, ArrowUpDown, Folder, FolderOpen, Settings, Image as ImageIcon, Music, Ellipsis, Trash2, CheckSquare, Square, X, Loader2, SlidersHorizontal, Search, Star } from 'lucide-react';
-import { Encounter, Player, FolderSettings, Sound } from '../types';
+import { Campaign, Encounter, Player, FolderSettings, Sound } from '../types';
 import { cn } from '../lib/utils';
 import { Modal } from './Modal';
+import { CampaignAssignment, CampaignFilter, matchesCampaign, type AssignCampaign } from './CampaignAssignment';
 import { ImagePickerModal } from './ImagePickerModal';
 import { SaveEncounterModal } from './SaveEncounterModal';
 import { api } from '../api/client';
@@ -72,6 +73,8 @@ type SortOption = 'newest' | 'oldest' | 'name' | 'difficulty';
 type ViewMode = 'grid' | 'list';
 
 interface EncounterVaultProps {
+  campaigns?: Campaign[];
+  onCampaignAssignment?: AssignCampaign;
   encounters: Encounter[];
   players: Player[];
   onLoadEncounter: (enc: Encounter) => void;
@@ -878,8 +881,12 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
   onApplyVariant,
   sounds,
   filter = 'saved',
+  campaigns = [],
+  onCampaignAssignment,
 }) => {
   const [search, setSearch] = useState('');
+  const [campaignFilter, setCampaignFilter] = useState('');
+  const [assigningCampaign, setAssigningCampaign] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(() => (localStorage.getItem('vaultViewMode') as ViewMode) || 'list');
   const [sortBy, setSortBy] = useState<SortOption>('name');
   const [folderSettings, setFolderSettings] = useState<FolderSettings[]>([]);
@@ -950,7 +957,8 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
   };
 
   const sortedAndFiltered = useMemo(() => {
-    let list = filter === 'recent' ? encounters.slice(0, 10) : encounters;
+    const scoped = encounters.filter(encounter => matchesCampaign(encounter, campaignFilter));
+    let list = filter === 'recent' ? scoped.slice(0, 10) : scoped;
     
     if (search) {
       list = list.filter(e => e.name.toLowerCase().includes(search.toLowerCase()) || e.folder?.toLowerCase().includes(search.toLowerCase()));
@@ -990,7 +998,7 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
       // default newest
       return new Date(b.lastModified || 0).getTime() - new Date(a.lastModified || 0).getTime();
     });
-  }, [encounters, search, sortBy, filter, players, filterDifficulties, filterMinEnemies, filterMaxEnemies, filterMinPlayers]);
+  }, [encounters, campaignFilter, search, sortBy, filter, players, filterDifficulties, filterMinEnemies, filterMaxEnemies, filterMinPlayers]);
 
   const handleToggleFavorite = useCallback(async (id: string) => {
     const enc = encounters.find(e => e.id === id);
@@ -1049,6 +1057,11 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
             />
             <Search className="w-4 h-4 text-outline/40 absolute left-3 top-2.5" />
           </div>
+
+          {campaigns.length > 0 && <CampaignFilter campaigns={campaigns} value={campaignFilter} onChange={value => {
+            setCampaignFilter(value);
+            setSelectedIds(new Set());
+          }} />}
 
           <div className="flex items-center bg-surface-container-high rounded-lg border border-outline-variant/20 px-2 py-1">
             <ArrowUpDown className="w-3.5 h-3.5 text-outline/50 mr-1.5 shrink-0" />
@@ -1267,10 +1280,10 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
       )}
 
       {/* Empty state — search/filters returned nothing */}
-      {!isEmpty && sortedAndFiltered.length === 0 && (search || activeFilterCount > 0) && (
+      {!isEmpty && sortedAndFiltered.length === 0 && (search || campaignFilter || activeFilterCount > 0) && (
         <div className="py-16 text-center text-outline">
           <Search className="w-12 h-12 mx-auto mb-4 opacity-10" />
-          <p className="font-bold text-base">No encounters match your {activeFilterCount > 0 ? 'filters' : 'search'}</p>
+          <p className="font-bold text-base">No encounters match your {activeFilterCount > 0 || campaignFilter ? 'filters' : 'search'}</p>
           <p className="text-sm mt-1 opacity-60">Try different keywords or adjust the filters</p>
           <div className="flex items-center justify-center gap-3 mt-5">
             {search && (
@@ -1357,6 +1370,14 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
         />
       )}
 
+      {assigningCampaign && onCampaignAssignment && (
+        <CampaignAssignment title="Assign encounters to campaign" records={encounters} campaigns={campaigns}
+          selectedIds={[...selectedIds]} onAssign={async (ids, campaignId) => {
+            await onCampaignAssignment('encounters', ids, campaignId);
+            exitSelectionMode();
+          }} onClose={() => setAssigningCampaign(false)} />
+      )}
+
       {/* Sticky selection action bar */}
       {selectionMode && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-5 py-3 rounded-2xl bg-[#0f1419] border border-white/10 shadow-2xl shadow-black/60">
@@ -1382,6 +1403,12 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
             {selectedIds.size} selected
           </span>
           <div className="w-px h-4 bg-white/10" />
+          {onCampaignAssignment && campaigns.length > 0 && (
+            <button type="button" disabled={!selectedIds.size} onClick={() => setAssigningCampaign(true)}
+              className="rounded-lg bg-primary/10 px-3 py-2 text-xs font-semibold text-primary disabled:opacity-50">
+              Assign to campaign
+            </button>
+          )}
           <button
             onClick={handleDeleteSelected}
             disabled={selectedIds.size === 0}

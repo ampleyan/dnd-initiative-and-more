@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { RequestHandler } from 'express';
 
-const TABLES = ['encounters', 'combatants', 'monsters', 'players', 'campaigns', 'sessions', 'folder_settings', 'spells', 'class_features', 'sounds', 'settings'] as const;
+const TABLES = ['campaigns', 'sessions', 'encounters', 'combatants', 'monsters', 'players', 'folder_settings', 'spells', 'class_features', 'sounds', 'settings'] as const;
 const CLEAR_ORDER = ['combatants', 'encounters', 'sessions', 'campaigns', 'folder_settings', 'monsters', 'players', 'spells', 'class_features', 'sounds', 'settings'] as const;
 const FORMAT_VERSION = 1;
 

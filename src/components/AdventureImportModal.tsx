@@ -3,9 +3,10 @@ import { Link, Upload, FileText, AlertTriangle, CheckSquare, Square, Loader2, Sc
 import { api } from '../api/client';
 import { Modal } from './Modal';
 import { parseMarkdown, parseFoundryJournal } from '../lib/adventureParser';
+import { buildEncounterFromParsed } from '../lib/buildImportedEncounter';
 import { matchCreatures } from '../lib/monsterMatcher';
 import { cn } from '../lib/utils';
-import type { MonsterTemplate, ParsedEncounter, ParsedCreature, Encounter, Combatant } from '../types';
+import type { MonsterTemplate, ParsedEncounter, ParsedCreature, Encounter } from '../types';
 
 interface FiveToolsChapter {
   index: number;
@@ -40,60 +41,6 @@ interface ReviewEncounter extends ParsedEncounter {
   selected: boolean;
   creatureOverrides: Record<string, string>;
   roleOverrides: Record<string, CreatureRole>;
-}
-
-function buildEncounterFromParsed(
-  parsed: ParsedEncounter,
-  monsters: MonsterTemplate[],
-  overrides: Record<string, string>,
-  roleOverrides: Record<string, CreatureRole>,
-): Encounter {
-  const combatants: Combatant[] = [];
-
-  for (const creature of parsed.creatures) {
-    // Skip creatures marked as NPC
-    const effectiveRole = roleOverrides[creature.rawName] ?? creature.role ?? 'uncertain';
-    if (effectiveRole === 'npc') continue;
-
-    const matchedId = overrides[creature.rawName] ?? creature.matchedId;
-    if (!matchedId) continue;
-
-    const monster = monsters.find(m => m.id === matchedId);
-    if (!monster) continue;
-
-    const now = Date.now();
-    for (let i = 0; i < creature.count; i++) {
-      combatants.push({
-        id: `${matchedId}-${now}-${Math.random().toString(36).slice(2)}`,
-        name: monster.name,
-        type: 'monster',
-        initiative: 0,
-        hp: { current: monster.hp, max: monster.hp },
-        ac: monster.ac,
-        speed: monster.speed,
-        subtitle: `CR ${monster.cr}`,
-        avatar: monster.image,
-        conditions: [],
-        tags: monster.tags ?? [],
-        stats: { ...monster.stats },
-        vulnerabilities: monster.vulnerabilities ? [...monster.vulnerabilities] : [],
-        resistances: monster.resistances ? [...monster.resistances] : [],
-        damageImmunities: monster.damageImmunities ? [...monster.damageImmunities] : [],
-        conditionImmunities: monster.conditionImmunities ? [...monster.conditionImmunities] : [],
-        actions: monster.actions,
-        abilities: monster.abilities,
-      });
-    }
-  }
-
-  return {
-    id: `encounter-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    name: parsed.name,
-    combatants,
-    lastModified: new Date().toISOString(),
-    description: parsed.description,
-    folder: parsed.chapter ?? '',
-  };
 }
 
 const ROLE_CYCLE: CreatureRole[] = ['combatant', 'npc', 'uncertain'];
@@ -143,7 +90,9 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
   const [pasteText, setPasteText] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [campaignName, setCampaignName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [reviewLibrary, setReviewLibrary] = useState<MonsterTemplate[]>([]);
   const [reviewEncounters, setReviewEncounters] = useState<ReviewEncounter[]>([]);
   const [fileName, setFileName] = useState<string | null>(null);
   const [expandedDescs, setExpandedDescs] = useState<Set<number>>(new Set());
@@ -163,6 +112,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     setLoading(false);
     setError(null);
     setReviewEncounters([]);
+    setCampaignName('');
     setFileName(null);
     setExpandedDescs(new Set());
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -178,10 +128,11 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     onClose();
   }, [onClose, reset]);
 
-  const processEncounters = useCallback((parsed: ParsedEncounter[]) => {
+  const processEncounters = useCallback((parsed: ParsedEncounter[], library = monsters) => {
+    setReviewLibrary(library);
     const matched = parsed.map(enc => ({
       ...enc,
-      creatures: matchCreatures(enc.creatures, monsters),
+      creatures: matchCreatures(enc.creatures, library),
       selected: true,
       creatureOverrides: {} as Record<string, string>,
       roleOverrides: {} as Record<string, CreatureRole>,
@@ -213,7 +164,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
       if (source === 'url') {
         const data = await api.adventures.parseUrl(url) as { encounters: ParsedEncounter[] };
         if (!Array.isArray(data?.encounters)) throw new Error('Unexpected server response');
-        processEncounters(data.encounters);
+        processEncounters(data.encounters, await api.monsters.list().catch(() => monsters));
       } else if (source === 'upload' || source === 'foundry') {
         const file = fileInputRef.current?.files?.[0];
         if (!file) throw new Error('No file selected');
@@ -227,7 +178,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
           const data = await api.adventures.fetchChapter(fiveToolsMeta.meta.id.toLowerCase(), chIdx) as { encounters: ParsedEncounter[] };
           allEncounters.push(...(data.encounters || []));
         }
-        processEncounters(allEncounters);
+        processEncounters(allEncounters, await api.monsters.list().catch(() => monsters));
       } else {
         if (!pasteText.trim()) throw new Error('No text to parse');
         processEncounters(parseMarkdown(pasteText));
@@ -237,7 +188,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [source, url, pasteText, processEncounters, fiveToolsMeta, fiveToolsSelectedChapters]);
+  }, [source, url, pasteText, monsters, processEncounters, fiveToolsMeta, fiveToolsSelectedChapters]);
 
   const toggleEncounter = useCallback((idx: number) => {
     setReviewEncounters(prev =>
@@ -268,9 +219,10 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     setError(null);
     try {
       const selected = reviewEncounters.filter(e => e.selected);
-      const built = selected.map(e => buildEncounterFromParsed(e, monsters, e.creatureOverrides, e.roleOverrides));
+      const built = selected.map(e => buildEncounterFromParsed(e, reviewLibrary, e.creatureOverrides, e.roleOverrides));
 
-      if (source === '5etools' && onImportAsCampaign && fiveToolsMeta) {
+      const importName = source === '5etools' ? fiveToolsMeta?.meta.name : campaignName.trim();
+      if (importName && onImportAsCampaign) {
         const chapterGroups = new Map<string, Encounter[]>();
         for (let i = 0; i < selected.length; i++) {
           const chapterBase = selected[i].chapter ?? 'Imported';
@@ -278,7 +230,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
           chapterGroups.get(chapterBase)!.push(built[i]);
         }
         const chapters = Array.from(chapterGroups.entries()).map(([name, encounters]) => ({ name, encounters }));
-        await onImportAsCampaign(fiveToolsMeta.meta.name, fiveToolsMeta.summary ?? '', chapters);
+        await onImportAsCampaign(importName, source === '5etools' ? fiveToolsMeta?.summary ?? '' : '', chapters);
       } else {
         onImport(built);
       }
@@ -288,7 +240,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     } finally {
       setSaving(false);
     }
-  }, [reviewEncounters, monsters, onImport, onImportAsCampaign, handleClose, source, fiveToolsMeta]);
+  }, [reviewEncounters, reviewLibrary, onImport, onImportAsCampaign, handleClose, source, fiveToolsMeta, campaignName]);
 
   const selectedCount = reviewEncounters.filter(e => e.selected).length;
 
@@ -619,7 +571,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
                           })()}
                           {isMatched ? (
                             <span className={cn("text-on-surface", creature.role !== undefined && (enc.roleOverrides[creature.rawName] ?? creature.role) === 'npc' && "line-through text-outline/50")}>
-                              {creature.count}× {creature.matchedName ?? monsters.find(m => m.id === resolvedId)?.name ?? creature.rawName}
+                              {creature.count}× {creature.matchedName ?? reviewLibrary.find(m => m.id === resolvedId)?.name ?? creature.rawName}
                             </span>
                           ) : (
                             <span className="line-through text-outline">{creature.count}× {creature.rawName}</span>
@@ -631,7 +583,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
                               className="ml-auto text-xs px-2 py-1 rounded-lg bg-surface-container border border-outline-variant/20 text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
                             >
                               <option value="">Pick from library...</option>
-                              {monsters.map(m => (
+                              {reviewLibrary.map(m => (
                                 <option key={m.id} value={m.id}>{m.name}</option>
                               ))}
                             </select>
@@ -662,6 +614,13 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
             })}
           </div>
 
+          {source !== '5etools' && onImportAsCampaign && (
+            <label className="block text-sm">Campaign name (optional)
+              <input value={campaignName} onChange={event => setCampaignName(event.target.value)}
+                placeholder="Leave blank to import without a campaign"
+                className="mt-1 min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
+            </label>
+          )}
           <button
             onClick={handleImport}
             disabled={selectedCount === 0 || saving}
@@ -673,7 +632,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
                 Importing...
               </>
             ) : (
-              source === '5etools' && onImportAsCampaign && fiveToolsMeta
+              onImportAsCampaign && (source === '5etools' ? fiveToolsMeta : campaignName.trim())
                 ? `Import as Campaign (${selectedCount} encounter${selectedCount !== 1 ? 's' : ''})`
                 : `Import ${selectedCount} Encounter${selectedCount !== 1 ? 's' : ''}`
             )}

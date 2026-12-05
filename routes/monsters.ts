@@ -18,6 +18,43 @@ function serializePlayer(p: any) {
   };
 }
 
+export function saveImportedPlayer(db: any, character: any, campaignId: string | null, matchFoundryByName = true) {
+  const { name, dndBeyondId, hp_max, ac, speed, subtitle, avatar, stats, passivePerception, level, actions, abilities, spells, spellIds, featureIds, spellSlots, featureUses, imported_from } = character;
+  const effectiveDndBeyondId = dndBeyondId || `foundry:${crypto.randomUUID()}`;
+  const isFoundryImport = typeof dndBeyondId === 'string' && dndBeyondId.startsWith('foundry:');
+  const isDdbImport = typeof dndBeyondId === 'string' && /^\d+$/.test(dndBeyondId);
+  const derivedSource = imported_from ?? (isFoundryImport ? 'foundry' : isDdbImport ? 'ddb' : 'manual');
+  let existing = db.prepare('SELECT * FROM players WHERE dndBeyondId = ?').get(effectiveDndBeyondId) as any;
+  if (!existing && isFoundryImport && matchFoundryByName) {
+    existing = db.prepare('SELECT * FROM players WHERE lower(trim(name)) = lower(trim(?)) ORDER BY rowid LIMIT 1').get(name);
+  }
+  const preserved = isFoundryImport && existing ? serializePlayer(existing) : undefined;
+  const importedSlots = preserved && spellSlots
+    ? Object.fromEntries(Object.entries(spellSlots).map(([level, slot]: [string, any]) => [level, {
+        total: slot.total,
+        used: Math.min(slot.total, Math.max(0, preserved.spellSlots?.[level]?.used ?? slot.used ?? 0)),
+      }]))
+    : spellSlots ?? preserved?.spellSlots;
+  const id = existing?.id ?? crypto.randomUUID();
+  const lastImported = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO players (id, name, dndBeyondId, hp_max, ac, speed, subtitle, avatar, stats, lastImported, passive_perception, level, actions, abilities, spells, spell_ids, feature_ids, spell_slots, feature_uses, imported_at, imported_from, campaignId)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      dndBeyondId=excluded.dndBeyondId,
+      name=excluded.name, hp_max=excluded.hp_max, ac=excluded.ac,
+      speed=excluded.speed, subtitle=excluded.subtitle, avatar=excluded.avatar,
+      stats=excluded.stats, lastImported=excluded.lastImported,
+      passive_perception=excluded.passive_perception, level=excluded.level,
+      actions=excluded.actions, abilities=excluded.abilities, spells=excluded.spells,
+      spell_ids=excluded.spell_ids, feature_ids=excluded.feature_ids,
+      spell_slots=excluded.spell_slots, feature_uses=excluded.feature_uses,
+      imported_at=excluded.imported_at, imported_from=excluded.imported_from
+  `).run(id, name, effectiveDndBeyondId, preserved?.hp_max ?? hp_max ?? 0, preserved?.ac ?? ac ?? 10, preserved?.speed ?? speed ?? '30 ft.', subtitle ?? '', avatar ?? '', JSON.stringify(preserved?.stats ?? stats ?? {}), lastImported, preserved?.passivePerception ?? passivePerception ?? 10, level ?? 1, JSON.stringify(actions ?? []), JSON.stringify(abilities ?? []), JSON.stringify(spells ?? []), JSON.stringify(spellIds ?? preserved?.spellIds ?? []), JSON.stringify(featureIds ?? preserved?.featureIds ?? []), JSON.stringify(importedSlots ?? {}), JSON.stringify(preserved?.featureUses ?? featureUses ?? {}), lastImported, derivedSource, campaignId);
+  const player = db.prepare('SELECT * FROM players WHERE dndBeyondId = ?').get(effectiveDndBeyondId) as any;
+  return serializePlayer(player);
+}
+
 export function createMonstersRouter(db: any, dbAvailable: boolean, requireAdmin: RequestHandler, repairMonsterTraits?: () => Promise<number>) {
   const router = Router();
   const safeJson = (val: string, fallback: any) => { try { return JSON.parse(val || JSON.stringify(fallback)); } catch { return fallback; } };
@@ -136,41 +173,13 @@ export function createMonstersRouter(db: any, dbAvailable: boolean, requireAdmin
 
   router.post('/players', (req, res) => {
     if (!dbAvailable) return res.status(503).json({ success: false, message: 'DB not available' });
-    const { name, dndBeyondId, hp_max, ac, speed, subtitle, avatar, stats, passivePerception, level, actions, abilities, spells, spellIds, featureIds, spellSlots, featureUses, imported_from } = req.body;
+    const { name } = req.body;
     if (!name) return res.status(400).json({ error: 'name is required' });
-    const effectiveDndBeyondId = dndBeyondId || `foundry:${crypto.randomUUID()}`;
-    const isFoundryImport = typeof dndBeyondId === 'string' && dndBeyondId.startsWith('foundry:');
-    const isDdbImport = typeof dndBeyondId === 'string' && /^\d+$/.test(dndBeyondId);
-    const derivedSource = imported_from ?? (isFoundryImport ? 'foundry' : isDdbImport ? 'ddb' : 'manual');
-    let existing = db.prepare('SELECT * FROM players WHERE dndBeyondId = ?').get(effectiveDndBeyondId) as any;
-    if (!existing && isFoundryImport) {
-      existing = db.prepare('SELECT * FROM players WHERE lower(trim(name)) = lower(trim(?)) ORDER BY rowid LIMIT 1').get(name);
+    const campaignId = req.body.campaignId ?? null;
+    if (campaignId && !db.prepare('SELECT id FROM campaigns WHERE id = ?').get(campaignId)) {
+      return res.status(404).json({ error: 'Campaign not found.' });
     }
-    const preserved = isFoundryImport && existing ? serializePlayer(existing) : undefined;
-    const importedSlots = preserved && spellSlots
-      ? Object.fromEntries(Object.entries(spellSlots).map(([level, slot]: [string, any]) => [level, {
-          total: slot.total,
-          used: Math.min(slot.total, Math.max(0, preserved.spellSlots?.[level]?.used ?? slot.used ?? 0)),
-        }]))
-      : spellSlots ?? preserved?.spellSlots;
-    const id = existing?.id ?? crypto.randomUUID();
-    const lastImported = new Date().toISOString();
-    db.prepare(`
-      INSERT INTO players (id, name, dndBeyondId, hp_max, ac, speed, subtitle, avatar, stats, lastImported, passive_perception, level, actions, abilities, spells, spell_ids, feature_ids, spell_slots, feature_uses, imported_at, imported_from)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        dndBeyondId=excluded.dndBeyondId,
-        name=excluded.name, hp_max=excluded.hp_max, ac=excluded.ac,
-        speed=excluded.speed, subtitle=excluded.subtitle, avatar=excluded.avatar,
-        stats=excluded.stats, lastImported=excluded.lastImported,
-        passive_perception=excluded.passive_perception, level=excluded.level,
-        actions=excluded.actions, abilities=excluded.abilities, spells=excluded.spells,
-        spell_ids=excluded.spell_ids, feature_ids=excluded.feature_ids,
-        spell_slots=excluded.spell_slots, feature_uses=excluded.feature_uses,
-        imported_at=excluded.imported_at, imported_from=excluded.imported_from
-    `).run(id, name, effectiveDndBeyondId, preserved?.hp_max ?? hp_max ?? 0, preserved?.ac ?? ac ?? 10, preserved?.speed ?? speed ?? '30 ft.', subtitle ?? '', avatar ?? '', JSON.stringify(preserved?.stats ?? stats ?? {}), lastImported, preserved?.passivePerception ?? passivePerception ?? 10, level ?? 1, JSON.stringify(actions ?? []), JSON.stringify(abilities ?? []), JSON.stringify(spells ?? []), JSON.stringify(spellIds ?? preserved?.spellIds ?? []), JSON.stringify(featureIds ?? preserved?.featureIds ?? []), JSON.stringify(importedSlots ?? {}), JSON.stringify(preserved?.featureUses ?? featureUses ?? {}), lastImported, derivedSource);
-    const player = db.prepare('SELECT * FROM players WHERE dndBeyondId = ?').get(effectiveDndBeyondId) as any;
-    res.json(serializePlayer(player));
+    res.json(saveImportedPlayer(db, req.body, campaignId));
   });
 
   router.put('/players/:id', (req, res) => {

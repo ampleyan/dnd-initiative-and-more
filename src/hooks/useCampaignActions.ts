@@ -44,9 +44,10 @@ export function useCampaignActions(params: CampaignActionsParams) {
 
   const handleDeleteCampaign = useCallback(async (id: string) => {
     await api.campaigns.delete(id);
+    setSavedEncounters(await api.encounters.list());
     setCampaigns(prev => prev.filter(c => c.id !== id));
     if (activeCampaignId === id) setActiveCampaignId(null);
-  }, [activeCampaignId, setCampaigns, setActiveCampaignId]);
+  }, [activeCampaignId, setCampaigns, setActiveCampaignId, setSavedEncounters]);
 
   const handleLoadSessions = useCallback(async (campaignId: string) => {
     try {
@@ -68,9 +69,10 @@ export function useCampaignActions(params: CampaignActionsParams) {
 
   const handleDeleteSession = useCallback(async (id: string) => {
     await api.sessions.delete(id);
+    setSavedEncounters(await api.encounters.list());
     setSessions(prev => prev.filter(s => s.id !== id));
     if (activeSessionId === id) setActiveSessionId(null);
-  }, [activeSessionId, setSessions, setActiveSessionId]);
+  }, [activeSessionId, setSessions, setActiveSessionId, setSavedEncounters]);
 
   const handleUpdateSession = useCallback(async (id: string, updates: Partial<Pick<Session, 'name' | 'date' | 'notes'>>) => {
     await api.sessions.update(id, updates);
@@ -79,7 +81,7 @@ export function useCampaignActions(params: CampaignActionsParams) {
 
   const handleAssignEncounterToSession = useCallback(async (encounterId: string, sessionId: string | null) => {
     await api.encounters.update(encounterId, { sessionId });
-    setSavedEncounters(prev => prev.map(e => e.id === encounterId ? { ...e, sessionId } : e));
+    setSavedEncounters(await api.encounters.list());
   }, [setSavedEncounters]);
 
   return {

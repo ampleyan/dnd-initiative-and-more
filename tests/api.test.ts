@@ -268,6 +268,137 @@ describe('Encounters API', () => {
 });
 
 // ── Combatants CRUD ───────────────────────────────────────────────────────────
+describe('Campaign grouping', () => {
+  it('groups existing and new records without recreating them or detaching another campaign’s session', async () => {
+    const agent = await loginAdmin();
+    const first = 'campaign-group-a';
+    const second = 'campaign-group-b';
+    for (const id of [first, second]) {
+      await agent.post('/api/campaigns').send({ id, name: id }).expect(201);
+    }
+    await agent.post(`/api/campaigns/${first}/sessions`).send({ id: 'group-session', name: 'Session' }).expect(201);
+    await agent.post('/api/encounters').send({ id: 'group-existing', name: 'Existing', folder: 'Vault' }).expect(201);
+    await agent.post('/api/encounters').send({ id: 'group-new', name: 'New', campaignId: first }).expect(201);
+    await agent.put('/api/encounters/group-existing').send({ sessionId: 'group-session' }).expect(200);
+    const player = await agent.post('/api/players').send({ name: 'Grouped character', campaignId: first }).expect(200);
+    const originalPlayer = await agent.post('/api/players').send({ name: 'Existing character' }).expect(200);
+
+    await agent.put('/api/campaign-assignments').send({
+      kind: 'encounters', ids: ['group-new', 'group-existing'], campaignId: second,
+    }).expect(409);
+    const stillInFirst = await agent.get('/api/encounters/group-new').expect(200);
+    expect(stillInFirst.body.campaignId).toBe(first);
+
+    await agent.delete('/api/sessions/group-session').expect(200);
+    const unlinked = await agent.get('/api/encounters/group-existing').expect(200);
+    expect(unlinked.body).toMatchObject({ campaignId: first, sessionId: null, folder: 'Vault' });
+
+    await agent.put('/api/campaign-assignments').send({
+      kind: 'encounters', ids: ['group-new', 'group-existing'], campaignId: second,
+    }).expect(200);
+    await agent.put('/api/campaign-assignments').send({
+      kind: 'players', ids: [originalPlayer.body.id], campaignId: second,
+    }).expect(200);
+    const encounters = await agent.get('/api/encounters').expect(200);
+    expect(encounters.body).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'group-existing', campaignId: second, folder: 'Vault' }),
+      expect.objectContaining({ id: 'group-new', campaignId: second }),
+    ]));
+    expect((await agent.get('/api/players').expect(200)).body).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: originalPlayer.body.id, campaignId: second }),
+      expect.objectContaining({ id: player.body.id, campaignId: first }),
+    ]));
+
+    await agent.delete(`/api/campaigns/${second}`).expect(200);
+    expect((await agent.get('/api/encounters/group-existing').expect(200)).body.campaignId).toBeNull();
+    expect((await agent.get('/api/players').expect(200)).body).toContainEqual(
+      expect.objectContaining({ id: originalPlayer.body.id, campaignId: null }),
+    );
+  });
+});
+
+describe('Campaign imports', () => {
+  it('preserves chapter grouping and notes, remaps repeated combatant IDs, and assigns the roster', async () => {
+    const agent = await loginAdmin();
+    const hero = { id: 'foreign-hero', name: 'Imported hero', dndBeyondId: '91234567', hp_max: 18 };
+    const foe = { id: 'foreign-foe', name: 'Imported creature', type: 'monster', initiative: 4, hp: { current: 8, max: 8 } };
+    const input = {
+      name: 'Imported adventure',
+      chapters: [{ name: 'Palace', encounters: [
+        { id: 'foreign-vault', name: 'Vault', description: 'A locked vault.', combatants: [foe] },
+        { id: 'foreign-hall', name: 'Hall', combatants: [foe] },
+      ] }],
+      players: [hero],
+    };
+    const result = await agent.post('/api/campaigns/import').send(input).expect(201);
+    const encounters = (await agent.get('/api/encounters').expect(200)).body
+      .filter((encounter: any) => encounter.campaignId === result.body.id);
+    expect(encounters).toHaveLength(2);
+    expect(encounters.find((encounter: any) => encounter.name === 'Vault')).toMatchObject({
+      folder: 'Palace', notes: { general: 'A locked vault.' },
+    });
+    const left = (await agent.get(`/api/encounters/${encounters[0].id}/combatants`).expect(200)).body[0];
+    const right = (await agent.get(`/api/encounters/${encounters[1].id}/combatants`).expect(200)).body[0];
+    expect(left.name).toBe('Imported creature');
+    expect(right.id).not.toBe(left.id);
+    expect((await agent.get('/api/players').expect(200)).body).toContainEqual(
+      expect.objectContaining({ name: hero.name, campaignId: result.body.id }),
+    );
+  });
+
+  it('reads campaign metadata and reports unreadable D&D Beyond characters', async () => {
+    const agent = await loginAdmin();
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ data: { name: 'Beyond fixture', characters: [{ characterId: 31 }, { characterId: 32 }] } }))
+      .mockResolvedValueOnce(Response.json({ data: { name: 'Ranger', classes: [{ level: 4, definition: { name: 'Ranger' } }] } }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    try {
+      const result = await agent.post('/api/ddb/campaign-characters')
+        .send({ joinCode: 'https://www.dndbeyond.com/campaigns/1234' }).expect(200);
+      expect(result.body).toMatchObject({ name: 'Beyond fixture', missing: 1, characters: [{ name: 'Ranger', dndBeyondId: '31' }] });
+      expect(fetch).toHaveBeenNthCalledWith(1, 'https://www.dndbeyond.com/api/campaign/stt/active-campaigns/1234', expect.anything());
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it('reads the current wrapped 5etools adventure format and legacy chapter files', async () => {
+    const agent = await loginAdmin();
+    const chapter = { name: 'Palace', entries: [] };
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ adventure: [{ id: 'WBtW', name: 'Witchlight', contents: [{ ordinal: { type: 'chapter', identifier: 1 } }] }] }))
+      .mockResolvedValueOnce(Response.json({ adventureData: [{ id: 'WBtW', source: 'WBtW', data: [chapter] }] }))
+      .mockResolvedValueOnce(Response.json({ data: [chapter] }));
+    try {
+      expect((await agent.get('/api/adventures/5etools/meta?id=wbtw').expect(200)).body.chapters)
+        .toEqual([{ index: 0, name: 'Palace', chapterNum: 1, type: 'chapter' }]);
+      expect((await agent.get('/api/adventures/5etools/chapter?id=wbtw&chapterIndex=0').expect(200)).body.name)
+        .toBe('Palace');
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it('does not leave a partial campaign when a character is already assigned elsewhere', async () => {
+    const agent = await loginAdmin();
+    await agent.post('/api/campaigns').send({ id: 'existing-import-group', name: 'Existing table' }).expect(201);
+    await agent.post('/api/players').send({
+      name: 'Existing hero', dndBeyondId: '91234568', campaignId: 'existing-import-group',
+    }).expect(200);
+    await agent.post('/api/campaigns/import').send({
+      name: 'Failed campaign import',
+      chapters: [{ name: 'Chapter', encounters: [{ name: 'Partial encounter', combatants: [] }] }],
+      players: [{ name: 'Existing hero', dndBeyondId: '91234568' }],
+    }).expect(409);
+    expect((await agent.get('/api/campaigns').expect(200)).body).not.toContainEqual(
+      expect.objectContaining({ name: 'Failed campaign import' }),
+    );
+    expect((await agent.get('/api/encounters').expect(200)).body).not.toContainEqual(
+      expect.objectContaining({ name: 'Partial encounter' }),
+    );
+  });
+});
+
 describe('Combatants API', () => {
   const ENC_ID = 'enc-combatant-tests';
 

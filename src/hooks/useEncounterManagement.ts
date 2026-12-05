@@ -65,7 +65,7 @@ export function useEncounterManagement(params: EncounterManagementParams) {
     showSuccess,
   } = params;
 
-  const handleNewEncounter = () => {
+  const handleNewEncounter = (keepRoute = false) => {
     setCurrentEncounterId(null);
     setEncounterName('New Encounter');
     setCombatants([]);
@@ -75,10 +75,10 @@ export function useEncounterManagement(params: EncounterManagementParams) {
     setShowSummary(false);
     setActiveBackground('');
     setActiveYoutubeUrl('');
-    navigate('/');
+    if (!keepRoute) navigate('/encounters');
   };
 
-  const handleSaveEncounter = async (name: string, overrideCombatants?: Combatant[], backgroundImage?: string, youtubeUrl?: string, folder?: string, difficulty?: string, backgroundOpacity?: number, panelOpacity?: number, soundIds?: string[], animationLevel?: AnimationLevel, huePreset?: string) => {
+  const handleSaveEncounter = async (name: string, overrideCombatants?: Combatant[], backgroundImage?: string, youtubeUrl?: string, folder?: string, difficulty?: string, backgroundOpacity?: number, panelOpacity?: number, soundIds?: string[], animationLevel?: AnimationLevel, huePreset?: string, campaignId?: string) => {
     if (isSaving) return false;
     const id = currentEncounterId || uuid();
     const combatantsToSave = overrideCombatants || combatants;
@@ -105,6 +105,7 @@ export function useEncounterManagement(params: EncounterManagementParams) {
       animationLevel: animationLevel ?? existing.animationLevel ?? 'minimal',
       soundIds: soundIds ?? existing.soundIds ?? [],
       huePreset: huePreset ?? existing.huePreset ?? '',
+      campaignId: campaignId ?? existing.campaignId ?? null,
     };
 
     if (isDbAvailable) {
@@ -148,6 +149,7 @@ export function useEncounterManagement(params: EncounterManagementParams) {
 
     if (!saved) return false;
     setIsSaveEncounterModalOpen(false);
+    if (campaignId) navigate(`/encounters/${id}`);
     return true;
   };
 
