@@ -7,6 +7,7 @@ import { cn } from '../lib/utils';
 import { getSpellSaveDc, applyDamage, applyHeal } from '../lib/combatantUtils';
 import { INITIATIVE_COLORS, CONDITIONS } from '../constants';
 import { AvatarImg } from './AvatarImg';
+import { formatConditionDuration } from '../lib/conditionDuration';
 import { TurnTimer } from './TurnTimer';
 
 const ICON_MAP: Record<string, any> = {
@@ -280,7 +281,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
       animate={{ opacity: 1, x: 0 }}
       onClick={onSelect}
       className={cn(
-        "group relative flex items-center flex-wrap sm:flex-nowrap gap-2 sm:gap-3 p-1.5 sm:p-2 rounded-2xl transition-all duration-300 w-full min-w-0",
+        "group relative flex items-center flex-wrap @min-[39rem]/roster:flex-nowrap gap-2 sm:gap-3 p-1.5 sm:p-2 rounded-2xl transition-all duration-300 w-full min-w-0",
         isActive
           ? "bg-surface-container-highest shadow-[0_0_40px_rgba(173,198,255,0.1)] ring-1 ring-primary/20"
           : isPanelSelected
@@ -368,8 +369,8 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
         </div>
       )}
 
-      <div className="flex-1 flex items-center justify-between min-w-0">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-1 @min-[39rem]/roster:flex-nowrap">
+        <div className="flex w-full min-w-0 items-center gap-2 sm:gap-3 @min-[39rem]/roster:w-auto">
           <div
             className={cn("relative shrink-0 rounded-xl transition-all duration-300 p-0.5", isActive && "scale-105")}
             style={{ background: isActive ? undefined : (combatant.polymorphForm ? 'rgba(139,92,246,0.5)' : hpBorderColor) }}
@@ -470,7 +471,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                       </div>
                       {rounds !== undefined && (
                         <span className="absolute left-1/2 -translate-x-1/2 top-full mt-0.5 whitespace-nowrap rounded bg-black/80 px-1.5 py-0.5 text-[8px] font-black text-white shadow-lg">
-                          {rounds} {rounds === 1 ? 'round' : 'rounds'}
+                          {formatConditionDuration(rounds)}
                         </span>
                       )}
                       <div className="invisible group-hover/tooltip:visible absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-3 py-2 bg-[#1A1C23] text-white rounded-xl border border-white/10 shadow-2xl z-50 min-w-[150px] pointer-events-none">
@@ -618,7 +619,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0 w-full sm:w-[min(38vw,560px)]">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0 w-full @min-[39rem]/roster:w-[min(42%,560px)]">
           <div className="flex-1">
             <div className="flex justify-between items-end mb-1.5">
               <div className="flex items-center gap-1.5 text-[10px] font-bold text-outline">
@@ -655,9 +656,10 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                     onClick={e => e.stopPropagation()}
                   />
                 ) : (
-                  <span
+                  <button
+                    type="button"
                     className={cn(
-                      "text-[10px] font-bold uppercase cursor-pointer transition-colors",
+                      "whitespace-nowrap tabular-nums text-xs font-bold cursor-pointer transition-colors",
                       (() => { const p = combatant.hp.max > 0 ? combatant.hp.current / combatant.hp.max : 0; return p > 0.66 ? 'text-emerald-400 hover:text-emerald-300' : p > 0.33 ? 'text-amber-400 hover:text-amber-300' : 'text-error hover:text-red-300'; })()
                     )}
                     onClick={e => {
@@ -666,10 +668,10 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                       setEditingHp(true);
                       setTimeout(() => hpInputRef.current?.focus(), 0);
                     }}
-                    title="Click to edit HP"
+                    aria-label={`Edit HP for ${name}: ${combatant.hp.current} of ${combatant.hp.max}`}
                   >
                     {combatant.hp.current} / {combatant.hp.max}
-                  </span>
+                  </button>
                 )}
               </div>
             </div>
@@ -684,11 +686,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
             </div>
           </div>
 
-          <div className="hidden sm:flex gap-1.5 min-w-[40px] justify-end">
-            {/* Conditions moved next to name, but keeping a small indicator here if needed or removing it */}
-          </div>
-
-          <div className={cn("flex items-center gap-1 sm:gap-2 transition-opacity shrink-0 flex-wrap justify-end min-w-0 max-w-[38%] overflow-visible", isActive ? "opacity-100" : "sm:opacity-0 sm:group-hover:opacity-100")}>
+          <div className={cn("flex items-center gap-1 sm:gap-2 transition-opacity shrink-0 flex-wrap justify-end min-w-0 max-w-[38%] overflow-visible", isActive ? "opacity-100" : "lg:pointer-fine:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100")}>
             <div className="hidden">
               {show('companion') && onAddCompanion && (
                 <button onClick={e => { e.stopPropagation(); setAddingCompanion(v => !v); setCompanionSearch(''); }} title="Add companion/minion" className="p-1.5 hover:bg-surface-container-highest rounded-lg text-outline hover:text-emerald-400 transition-colors">

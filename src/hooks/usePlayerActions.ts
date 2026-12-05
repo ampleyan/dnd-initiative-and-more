@@ -231,7 +231,7 @@ export function usePlayerActions(params: PlayerActionsParams) {
     };
 
     setCombatants(prev => [...prev, newCombatant]);
-    navigate('/encounters');
+    navigate(currentEncounterId ? `/encounters/${currentEncounterId}` : '/encounters');
 
     if (isDbAvailable && currentEncounterId) {
       try {

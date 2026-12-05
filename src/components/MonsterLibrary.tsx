@@ -223,6 +223,7 @@ interface MonsterLibraryProps {
   onRemovePlayer: (id: string) => void;
   onUpdatePlayer: (id: string, updates: Partial<Player>) => Promise<any>;
   isSaving?: boolean;
+  destinationName?: string;
 }
 
 const PAGE_SIZE = 48;
@@ -241,6 +242,7 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
   onRemovePlayer,
   onUpdatePlayer,
   isSaving,
+  destinationName,
 }) => {
   const monsterFilter = useMonsterFilter(monsters);
   const [selectedMonster, setSelectedMonster] = useState<MonsterTemplate | null>(null);
@@ -354,8 +356,13 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
   return (
     <div className="flex flex-col h-[calc(100vh-10rem)] md:h-[calc(100vh-8rem)] rounded-2xl border border-outline-variant/10 bg-surface-container-low">
 
+        <header className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4">
+          <h2 className="text-lg font-bold text-on-surface">Library</h2>
+          <p className="text-sm text-on-surface-variant">Adding to <strong className="text-on-surface">{destinationName ?? 'the encounter draft'}</strong></p>
+        </header>
+
         {/* Filter bar */}
-        <div className="relative z-20 flex items-center gap-3 p-4 border-b border-outline-variant/10 flex-shrink-0  bg-surface-container-low rounded-t-2xl">
+        <div className="relative z-20 flex flex-wrap items-center gap-3 p-4 border-b border-outline-variant/10 flex-shrink-0  bg-surface-container-low rounded-t-2xl">
           {/* Collection pills */}
           <div className="flex items-center gap-1 shrink-0">
             <button
@@ -366,7 +373,7 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
                   : 'bg-surface-container-high border-outline-variant/20 text-on-surface-variant hover:bg-surface-container-highest'
               }`}
             >
-              All
+              Monsters
               <span className={`text-[10px] font-black ${collectionFilter === 'all' ? 'text-primary/70' : 'text-outline'}`}>{monsters.length}</span>
             </button>
             <button
@@ -378,7 +385,7 @@ export const MonsterLibrary: React.FC<MonsterLibraryProps> = ({
               }`}
             >
               <Star className={`w-3 h-3 ${collectionFilter === 'favorites' ? 'fill-amber-400' : ''}`} />
-              Fav
+              Favorites
               {favCount > 0 && <span className="text-[10px] font-black opacity-70">{favCount}</span>}
             </button>
             <button

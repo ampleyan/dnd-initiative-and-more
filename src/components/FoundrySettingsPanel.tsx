@@ -9,6 +9,7 @@ export const FoundrySettingsPanel: React.FC = () => {
   const [dataPath, setDataPath] = React.useState('');
   const [token, setToken] = React.useState('');
   const [world, setWorld] = React.useState('');
+  const [lastChecked, setLastChecked] = React.useState<Date | null>(null);
   const [status, setStatus] = React.useState<'idle' | 'checking' | 'connected' | 'error'>('idle');
   const [error, setError] = React.useState('');
   const [detecting, setDetecting] = React.useState(false);
@@ -23,9 +24,11 @@ export const FoundrySettingsPanel: React.FC = () => {
   const isConfigured = Boolean(dataPath.trim());
   const connectionStatus = status === 'connected'
     ? { label: 'Connected', action: 'Choose a world when you are ready to import.', className: 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300' }
+    : status === 'checking'
+      ? { label: 'Checking connection', action: 'Reading the Foundry data folder.', className: 'border-amber-400/20 bg-amber-400/10 text-amber-200' }
     : status === 'error'
       ? { label: 'Unavailable', action: 'Review the connection details and try again.', className: 'border-red-400/20 bg-red-400/10 text-red-300' }
-      : { label: 'Needs setup', action: isConfigured ? 'Save and test the connection.' : 'Add the Foundry data folder, then save and test.', className: 'border-amber-400/20 bg-amber-400/10 text-amber-200' };
+      : { label: isConfigured ? 'Configured · test required' : 'Needs setup', action: isConfigured ? 'Save and test the connection.' : 'Add the Foundry data folder, then save and test.', className: 'border-amber-400/20 bg-amber-400/10 text-amber-200' };
 
   const save = async () => {
     setStatus('checking');
@@ -42,6 +45,8 @@ export const FoundrySettingsPanel: React.FC = () => {
     } catch {
       setStatus('error');
       setError('Could not read the Foundry data folder. Check the path and try again.');
+    } finally {
+      setLastChecked(new Date());
     }
   };
 
@@ -88,6 +93,7 @@ export const FoundrySettingsPanel: React.FC = () => {
           <span className="text-[10px] font-bold uppercase tracking-wider opacity-75">Next action</span>
         </div>
         <p className="mt-1 text-xs opacity-90">{connectionStatus.action}</p>
+        {lastChecked && <p className="mt-1 text-xs">Last checked {lastChecked.toLocaleTimeString()}</p>}
       </div>
       <label className="block space-y-1">
         <div className="flex items-center justify-between">

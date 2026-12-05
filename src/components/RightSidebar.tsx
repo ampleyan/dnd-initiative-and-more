@@ -329,6 +329,17 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     setEditingHp(false);
   }, [displayedCombatant?.id]);
 
+  React.useEffect(() => {
+    if (!isEncounterView || !isMobileOpen || !onMobileClose) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[aria-modal="true"]')) {
+        onMobileClose();
+      }
+    };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [isEncounterView, isMobileOpen, onMobileClose]);
+
   if (!isEncounterView) return null;
 
   const attacks = displayedCombatant?.actions ?? [];
@@ -378,18 +389,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     return (a as number) - (b as number);
   });
 
+
   return (
     <>
       {isMobileOpen && (
         <div
-          className="fixed inset-0 z-[55] bg-black/60 lg:hidden"
+          className="fixed inset-0 z-[55] bg-black/60 md:hidden"
           onClick={onMobileClose}
         />
       )}
     <aside id="combatant-details" aria-label="Combatant details" className={cn(
       "bg-surface-container-lowest border-outline-variant/15 flex-col lg:flex lg:w-64 xl:w-72 2xl:w-80 lg:border-l lg:h-full lg:sticky lg:top-0",
       isMobileOpen
-        ? "max-lg:flex max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-[60] max-lg:h-[80dvh] max-lg:w-full max-lg:rounded-t-2xl max-lg:border-t pb-safe"
+        ? "flex shrink-0 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-[60] max-md:h-[80dvh] max-md:w-full max-md:rounded-t-2xl max-md:border-t md:max-lg:h-dvh md:max-lg:w-[19rem] md:max-lg:border-l pb-safe"
         : "max-lg:hidden"
     )}>
       {isMobileOpen && (
@@ -551,7 +563,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     </h2>
                     <p className="text-primary font-label text-[10px] uppercase truncate">{displayedCombatant.subtitle}</p>
                   </div>
-                  <button onClick={() => setSelectedCombatantId(null)} className="text-outline hover:text-on-surface transition-colors shrink-0">
+                  <button type="button" onClick={() => setSelectedCombatantId(null)} aria-label="Clear selected combatant" className="hidden lg:block text-outline hover:text-on-surface transition-colors shrink-0">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
@@ -710,12 +722,12 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   <div className="grid grid-cols-6 gap-px mb-2 bg-white/3 rounded-lg overflow-hidden border border-white/5">
                     {(['str','dex','con','int','wis','cha'] as const).map(stat => {
                       const val = displayedCombatant.stats[stat];
-                      const mod = Math.floor((val - 10) / 2);
+                      const mod = Number.isFinite(val) ? Math.floor((val - 10) / 2) : null;
                       return (
                         <div key={stat} className="text-center py-1 bg-surface-container-low">
                           <p className="text-[7px] font-bold text-outline/40 uppercase tracking-wide">{stat}</p>
-                          <p className="text-[11px] font-bold text-on-surface leading-tight">{val}</p>
-                          <p className="text-[9px] text-outline/60">{mod >= 0 ? '+' : ''}{mod}</p>
+                          <p className="text-[11px] font-bold text-on-surface leading-tight">{val ?? "—"}</p>
+                          <p className="text-[9px] text-outline/60">{mod === null ? '' : mod >= 0 ? `+${mod}` : mod}</p>
                         </div>
                       );
                     })}
@@ -724,7 +736,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
                 {/* Combat stats: CR (editable) + derived stats + spell casting info */}
                 {(() => {
-                  const crMatch = displayedCombatant.subtitle.match(/\bCR\s+([\d\/]+)/i);
+                  const crMatch = displayedCombatant.subtitle?.match(/\bCR\s+([\d\/]+)/i);
                   const crKey = crMatch ? crMatch[1] : null;
                   const crStats = crKey ? CR_TABLE[crKey] : null;
                   const { dc: spellDc, attackBonus } = parseSpellcastingInfo(displayedCombatant);
@@ -759,7 +771,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     }
                   };
 
-                  if (derivedItems.length === 0 && !displayedCombatant.subtitle.match(/\bCR\b/i) && displayedCombatant.type !== 'monster') return null;
+                  if (derivedItems.length === 0 && !displayedCombatant.subtitle?.match(/\bCR\b/i) && displayedCombatant.type !== 'monster') return null;
 
                   return (
                     <div className="mb-2 space-y-1">

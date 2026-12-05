@@ -92,13 +92,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       : upcomingSession
         ? () => setActiveTab('campaigns')
         : () => setIsEncounterCreatorOpen(true);
-  const primaryActionLabel = isEncounterActive
-    ? 'Resume encounter'
-    : latestEncounter
-      ? `Resume ${latestEncounter.name}`
-      : upcomingSession
-        ? `Next ${upcomingSession.name}`
-        : 'Create encounter';
+  const primaryActionText = isEncounterActive ? 'Resume encounter'
+    : latestEncounter ? 'Open next encounter'
+    : upcomingSession ? 'Open next session'
+    : 'Create encounter';
+  const primaryActionLabel = !isEncounterActive && latestEncounter
+    ? `Open next encounter: ${latestEncounter.name}`
+    : !isEncounterActive && upcomingSession ? `Open next session: ${upcomingSession.name}` : primaryActionText;
 
   const sessionStatus = [
     { label: 'Encounter', value: isEncounterActive ? 'Active' : 'No active encounter', icon: Swords, color: 'text-violet-400 bg-violet-400/10' },
@@ -118,7 +118,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <button onClick={primaryAction} aria-label={primaryActionLabel} className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary text-on-primary rounded-xl font-bold text-xs uppercase tracking-widest shrink-0 hover:bg-primary/90 transition-colors">
             <Play className="w-3.5 h-3.5" fill="currentColor" />
-            {isEncounterActive ? 'Resume encounter' : latestEncounter ? 'Resume encounter' : upcomingSession ? 'Open next session' : 'Create encounter'}
+            {primaryActionText}
           </button>
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
@@ -198,9 +198,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ))}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {[
-          { label: 'Resume Encounter', icon: Play, action: primaryAction, desc: isEncounterActive ? encounterName : latestEncounter?.name ?? upcomingSession?.name ?? 'Choose what to run next', iconColor: 'text-primary', bgColor: 'bg-primary/10', hoverBorder: 'hover:border-primary/40', hoverBg: 'hover:bg-primary/5' },
           { label: 'New Encounter', icon: Swords, action: () => setIsEncounterCreatorOpen(true), desc: 'Build and launch combat', iconColor: 'text-violet-400', bgColor: 'bg-violet-400/10', hoverBorder: 'hover:border-violet-400/40', hoverBg: 'hover:bg-violet-400/5' },
           { label: 'Campaign Board', icon: MapIcon, action: () => setActiveTab('campaigns'), desc: 'Plan the next session', iconColor: 'text-teal-400', bgColor: 'bg-teal-400/10', hoverBorder: 'hover:border-teal-400/40', hoverBg: 'hover:bg-teal-400/5' },
         ].map(btn => (

@@ -598,6 +598,7 @@ export default function App() {
     onDeleteSound: handleDeleteSound,
     onRefreshSounds: handleRefreshSounds,
     soundPlayingIds: activePlayingIds,
+    encounterSoundIds: activeSoundIds,
     soundLiveSettings: activeLiveSettings,
     getPlaybackInfo,
     onTogglePlay: handleTogglePlay,
@@ -940,8 +941,8 @@ export default function App() {
           }}
         />
 
-        {/* Floating YouTube Player — draggable, position persisted */}
-        {optionalFeatures.ambientMusic && youtubeId && !isPlayerView && !isMusicClosed && <FloatingMusicPlayer youtubeId={youtubeId} isPaused={isMusicPaused} onTogglePause={() => setIsMusicPaused(paused => !paused)} onClose={() => { setIsMusicClosed(true); setIsMusicPaused(true); }} />}
+        {/* Ambient audio stays outside the encounter scroll area. */}
+        {optionalFeatures.ambientMusic && youtubeId && !isPlayerView && !isMusicClosed && <FloatingMusicPlayer docked={activeTab === 'encounters'} youtubeId={youtubeId} isPaused={isMusicPaused} onTogglePause={() => setIsMusicPaused(paused => !paused)} onClose={() => { setIsMusicClosed(true); setIsMusicPaused(true); }} />}
       </main>
       </>}
       afterMain={<>
