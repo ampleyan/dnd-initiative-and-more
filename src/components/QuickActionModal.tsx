@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Modal } from './Modal';
-import { Combatant } from '../types';
+import { Combatant, type CombatantUpdateOptions } from '../types';
 import { applyDamage, applyHeal } from '../lib/combatantUtils';
 
 interface QuickActionModalProps {
   isOpen: boolean;
   onClose: () => void;
   combatant: Combatant | null;
-  onUpdate: (updated: Combatant) => void;
+  onUpdate: (updated: Combatant, options?: CombatantUpdateOptions) => void;
   displayName?: string;
   onConcentrationCheck?: (dc: number) => void;
   initialMode?: 'damage' | 'heal' | 'tempHp';
@@ -56,7 +56,7 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
     const amount = parseInt(value) || 0;
     if (amount <= 0) return;
     const { updated, actualDamage } = applyDamage(combatant, amount);
-    onUpdate(updated);
+    onUpdate(updated, { isDamage: true });
     if (combatant.concentratingOn && actualDamage > 0) {
       onConcentrationCheck?.(Math.max(10, Math.floor(actualDamage / 2)));
     }
@@ -136,14 +136,14 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({
               step={1}
               inputMode="numeric"
               autoFocus={temporaryHpOnly}
-              className="min-h-11 min-w-0 flex-1 bg-surface-container-high border-none rounded-lg px-3 py-2 text-base focus:ring-1 focus:ring-sky-400"
+              className="min-h-11 min-w-0 flex-1 bg-surface-container-high border-none rounded-lg px-3 py-2 text-base focus:ring-1 focus:ring-primary"
               placeholder="Amount..."
               value={tempValue}
               onChange={e => setTempValue(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && handleAddTempHp()}
             />
-            <button onClick={handleAddTempHp} disabled={!canGrantTempHp} className="min-h-11 rounded-lg border border-sky-500/20 bg-sky-500/20 px-3 text-xs font-bold text-sky-300 hover:bg-sky-500/30 disabled:opacity-50">
-              Grant Temp HP
+            <button onClick={handleAddTempHp} disabled={!canGrantTempHp} className="min-h-11 rounded-lg bg-primary px-3 text-xs font-bold text-on-primary hover:brightness-110 disabled:opacity-50">
+              Grant
             </button>
             {currentTemp > 0 && (
               <button onClick={() => { onUpdate({ ...combatant, tempHp: 0 }); onClose(); }} className="min-h-11 px-3 py-2 bg-surface-container-high text-outline rounded-lg font-bold text-xs hover:text-on-surface transition-colors">

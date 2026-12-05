@@ -32,7 +32,7 @@ import { EditMonsterModal } from './EditMonsterModal';
 import { AddMonsterDrawer } from './AddMonsterDrawer';
 import { DashboardView } from './DashboardView';
 import { DraggableSoundpad } from './DraggableSoundpad';
-import { AnimationLevel, Combatant, Encounter, MonsterTemplate, MonsterAction, Spell, Player, LogEntry, Campaign, Session, ClassFeature, EncounterNotes } from '../types';
+import { AnimationLevel, Combatant, Encounter, MonsterTemplate, MonsterAction, Spell, Player, LogEntry, Campaign, Session, ClassFeature, EncounterNotes, type CombatantUpdateOptions } from '../types';
 import { api, ApiError } from '../api/client';
 import { useToast } from '../hooks/useToast';
 import { getCombatantLayout, evaluateWaveAvailability, deriveTurnLedger } from '../lib/combatantUtils';
@@ -238,7 +238,7 @@ interface MainContentProps {
   handleNewEncounter: () => void;
   handleMoveCombatant: (id: string, direction: 'up' | 'down') => void;
   handleReorderCombatants: (newOrderIds: string[]) => void;
-  handleUpdateCombatant: (updated: Combatant) => void;
+  handleUpdateCombatant: (updated: Combatant, options?: CombatantUpdateOptions) => void;
   handleRevertPolymorph?: (combatant: Combatant) => void;
   handleAddCompanion?: (ownerId: string, template: { name: string; hp: number; ac: number; avatar?: string; subtitle?: string; stats?: Combatant['stats'] }) => void;
   handleDeleteCombatant?: (id: string | string[]) => void;
@@ -1235,7 +1235,7 @@ export const MainContent: React.FC<MainContentProps> = ({
             />
             <AoEActionBar
               selectedCombatants={combatants.filter(c => selectedCombatantIds.has(c.id))}
-              onApply={updates => { updates.forEach(u => handleUpdateCombatant(u)); clearMultiSelect(); }}
+              onApply={(updates, isDamage) => { updates.forEach(u => handleUpdateCombatant(u, { isDamage })); clearMultiSelect(); }}
               onApplyKeepSelection={updates => { updates.forEach(u => handleUpdateCombatant(u)); }}
               onClear={clearMultiSelect}
               onPerTarget={() => setIsMultiTargetOpen(true)}
@@ -1244,7 +1244,7 @@ export const MainContent: React.FC<MainContentProps> = ({
               isOpen={isMultiTargetOpen}
               onClose={() => setIsMultiTargetOpen(false)}
               combatants={combatants.filter(c => selectedCombatantIds.has(c.id))}
-              onApply={updates => { updates.forEach(u => handleUpdateCombatant(u)); clearMultiSelect(); setIsMultiTargetOpen(false); }}
+              onApply={(updates, isDamage) => { updates.forEach(u => handleUpdateCombatant(u, { isDamage })); clearMultiSelect(); setIsMultiTargetOpen(false); }}
             />
             </>
           )}

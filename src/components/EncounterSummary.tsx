@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { Combatant, EncounterStats, Session } from '../types';
+import { getEncounterOutcome, isHostileCombatant } from '../lib/encounterStats';
+import { parseCR } from '../lib/encounterScaling';
+import { CR_TABLE } from '../constants/crTable';
 import { AvatarImg } from './AvatarImg';
 import { Plus, Check, Link, Scroll, Swords, Zap, Shield, CircleSlash, FlameKindling } from 'lucide-react';
 
@@ -45,11 +48,9 @@ export const EncounterSummary: React.FC<EncounterSummaryProps> = ({
   const [isSuccess, setIsSuccess] = useState(false);
 
   const players = combatants.filter(c => c.type === 'player');
-  const monsters = combatants.filter(c => c.type === 'monster');
-  const allDefeated = monsters.length > 0 && monsters.every(m => m.hp.current <= 0);
-  const allFallen = players.length > 0 && players.every(p => p.hp.current <= 0);
-
-  const outcome = allFallen ? 'DEFEAT' : allDefeated ? 'VICTORY' : 'COMPLETE';
+  const outcome = getEncounterOutcome(combatants);
+  const allFallen = outcome === 'Defeat';
+  const allDefeated = outcome === 'Victory';
   const outcomeColors = allFallen
     ? { border: 'border-error/30', bg: 'bg-error/10', text: 'text-error' }
     : { border: 'border-primary/20', bg: 'bg-primary/10', text: 'text-primary' };
@@ -59,11 +60,15 @@ export const EncounterSummary: React.FC<EncounterSummaryProps> = ({
     const combatantStat = stats?.combatantStats?.[p.id];
     const maxDamage = Math.max(1, ...players.map(x => stats?.combatantStats?.[x.id]?.damageDone ?? 0));
     const damagePct = (combatantStat?.damageDone ?? 0) / maxDamage;
-    return survivalPct * 0.4 + damagePct * 0.6;
+    return combatantStat?.damageDone || combatantStat?.healingDone ? survivalPct * 0.4 + damagePct * 0.6 : -1;
   };
+  const hasRecordedContribution = players.some(p => {
+    const row = stats?.combatantStats?.[p.id];
+    return (row?.damageDone ?? 0) > 0 || (row?.healingDone ?? 0) > 0;
+  });
   const sortedPlayers = [...players].sort((a, b) => mvpScore(b) - mvpScore(a));
-  const mvp = sortedPlayers[0] ?? null;
-  const otherPlayers = sortedPlayers.slice(1);
+  const mvp = hasRecordedContribution ? sortedPlayers[0] ?? null : null;
+  const otherPlayers = mvp ? sortedPlayers.slice(1) : sortedPlayers;
   const maxDamageAllPlayers = Math.max(1, ...sortedPlayers.map(x => stats?.combatantStats?.[x.id]?.damageDone ?? 0));
 
   const hpPct = (c: Combatant) => c.hp.max > 0 ? Math.round((c.hp.current / c.hp.max) * 100) : 0;
@@ -73,15 +78,17 @@ export const EncounterSummary: React.FC<EncounterSummaryProps> = ({
   const playersAlive = stats?.playersAlive ?? players.filter(p => p.hp.current > 0).length;
   const highlights = stats?.highlights ?? [];
   const roundDurations = stats?.roundDurations ?? [];
-  const totalMs = roundDurations.reduce((a, b) => a + b, 0);
+  const timedRounds = roundDurations.flatMap((ms, index) =>
+    typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? [{ ms, round: index + 1 }] : []);
+  const totalMs = timedRounds.reduce((sum, entry) => sum + entry.ms, 0);
 
   const generateRecap = () => {
     const outcomeStr = allFallen ? 'a tragic defeat' : allDefeated ? 'a hard-won victory' : 'the end of combat';
     const notes = `The party faced ${encounterName}. 
 It was ${outcomeStr} after ${totalRounds} rounds.
-${mvp ? `${mvp.name} was the MVP, dealing significant damage.` : ''}
+${mvp ? `${mvp.name} was the MVP.` : ''}
 ${enemiesDefeated} enemies were defeated.
-${playersAlive} party members survived.`;
+${playersAlive} party members finished above 0 HP.`;
     setRecapNotes(notes);
   };
 
@@ -109,28 +116,17 @@ ${playersAlive} party members survived.`;
   };
 
   const fmtDuration = (ms: number) => {
-    const s = Math.round(ms / 1000);
-    const m = Math.floor(s / 60);
-    return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+    const seconds = Math.round(ms / 1000);
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor(seconds / 60) % 60;
+    if (hours > 0) return `${hours}h ${minutes}m ${seconds % 60}s`;
+    return minutes > 0 ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
   };
 
-
-  // es-1: CR→XP lookup and per-player reward
-  const CR_XP: Record<string, number> = {
-    '0': 10, '1/8': 25, '1/4': 50, '1/2': 100,
-    '1': 200, '2': 450, '3': 700, '4': 1100, '5': 1800,
-    '6': 2300, '7': 2900, '8': 3900, '9': 5000, '10': 5900,
-    '11': 7200, '12': 8400, '13': 10000, '14': 11500, '15': 13000,
-    '16': 15000, '17': 18000, '18': 20000, '19': 22000, '20': 25000,
-    '21': 33000, '22': 41000, '23': 50000, '24': 62000,
-    '25': 75000, '26': 90000, '27': 105000, '28': 120000, '29': 135000, '30': 155000,
-  };
-  const totalXp = combatants
-    .filter(c => c.type === 'monster' && c.hp.current <= 0)
+  const totalXp = combatants.filter(c => isHostileCombatant(c) && c.hp.current <= 0)
     .reduce((sum, c) => {
-      const match = c.subtitle?.match(/CR\s+([\d\/]+)/i);
-      const xp = match ? (CR_XP[match[1]] ?? 0) : 0;
-      return sum + xp;
+      const cr = parseCR(c.subtitle);
+      return sum + (cr === null ? 0 : (CR_TABLE[cr]?.xp ?? 0));
     }, 0);
   const xpPerPlayer = players.length > 0 ? Math.round(totalXp / players.length) : 0;
 
@@ -150,7 +146,7 @@ ${playersAlive} party members survived.`;
       </div>
 
       {/* Summary Stats — compact 4-col row, round timing integrated */}
-      <div className={`grid gap-2 mb-4 ${roundDurations.length > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
         {/* Rounds */}
         <div className="bg-surface-container rounded-lg p-3 overflow-hidden relative">
           <p className="text-on-surface-variant text-[10px] uppercase tracking-[1.2px] font-['Space_Grotesk',sans-serif] mb-0.5">Rounds</p>
@@ -179,31 +175,27 @@ ${playersAlive} party members survived.`;
           <div className="h-[3px] w-8 bg-primary rounded-full mt-1" />
         </div>
         {/* Duration (inline round timing) */}
-        {roundDurations.length > 0 && (
-          <div className="bg-surface-container rounded-lg p-3 overflow-hidden relative">
-            <p className="text-on-surface-variant text-[10px] uppercase tracking-[1.2px] font-['Space_Grotesk',sans-serif] mb-0.5">Duration</p>
-            <p className="text-primary text-[28px] sm:text-[32px] font-bold leading-tight font-['Space_Grotesk',sans-serif]">
-              {fmtDuration(totalMs)}
-            </p>
-            {roundDurations.length > 1 && (
-              <div className="flex gap-1 mt-1 items-end">
-                {roundDurations.map((ms, i) => {
-                  const pct = totalMs > 0 ? ms / totalMs : 1 / roundDurations.length;
-                  const ms_s = Math.round(ms / 1000);
-                  const label = ms_s >= 60 ? `R${i+1}: ${Math.floor(ms_s/60)}m${ms_s%60}s` : `R${i+1}: ${ms_s}s`;
-                  return (
-                    <div key={i} className="flex flex-col items-center gap-0.5" title={label}>
-                      <div
-                        className="w-4 rounded-md bg-primary/60 hover:bg-primary transition-colors"
-                        style={{ height: `${Math.max(6, Math.round(pct * 40))}px` }}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
+        <div className="bg-surface-container rounded-lg p-3 overflow-hidden relative">
+          <p className="text-on-surface-variant text-[10px] uppercase tracking-[1.2px] mb-0.5">
+            {stats?.roundTimingComplete === false && timedRounds.length > 0 ? 'Tracked time' : 'Duration'}
+          </p>
+          <p className="text-primary text-xl font-bold leading-tight">
+            {timedRounds.length > 0 ? fmtDuration(totalMs) : 'Unavailable'}
+          </p>
+          {timedRounds.length > 1 && (
+            <details className="mt-1 text-[11px] text-on-surface-variant">
+              <summary className="cursor-pointer">By round</summary>
+              <dl className="mt-1 space-y-0.5">
+                {timedRounds.map(({ round, ms }) => (
+                  <div key={round} className="flex flex-wrap justify-between gap-x-1">
+                    <dt>Round {round}</dt>
+                    <dd>{fmtDuration(ms)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          )}
+        </div>
       </div>
 
       {/* Main content grid */}
@@ -237,7 +229,7 @@ ${playersAlive} party members survived.`;
                   </div>
                   <div className={`absolute -bottom-1.5 -right-1.5 px-2 py-0.5 rounded-[2px] ${mvp.hp.current > 0 ? 'bg-primary' : 'bg-error'}`}>
                     <span className={`text-[9px] font-bold uppercase font-['Space_Grotesk',sans-serif] ${mvp.hp.current > 0 ? 'text-[#002e69]' : 'text-white'}`}>
-                      {mvp.hp.current > 0 ? 'Top Survivor' : 'Downed'}
+                      {mvp.hp.current > 0 ? 'Standing' : 'Downed'}
                     </span>
                   </div>
                 </div>
@@ -264,7 +256,7 @@ ${playersAlive} party members survived.`;
                     </div>
                     <div>
                       <p className="text-on-surface-variant text-[9px] uppercase tracking-[1px] font-['Space_Grotesk',sans-serif] mb-0.5">Dmg Taken</p>
-                      <p className="text-on-surface text-[16px] font-semibold leading-tight">{stats?.combatantStats?.[mvp.id]?.damageTaken ?? (mvp.hp.max - mvp.hp.current)}</p>
+                      <p className="text-on-surface text-[16px] font-semibold leading-tight">{stats?.combatantStats?.[mvp.id]?.damageTaken ?? 0}</p>
                     </div>
                     <div>
                       <p className="text-on-surface-variant text-[9px] uppercase tracking-[1px] font-['Space_Grotesk',sans-serif] mb-0.5">Healed</p>
@@ -278,7 +270,7 @@ ${playersAlive} party members survived.`;
 
                   <div className="flex flex-col gap-0.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-on-surface-variant text-[9px] uppercase tracking-[-0.5px] font-['Space_Grotesk',sans-serif]">Survivability</span>
+                      <span className="text-on-surface-variant text-[9px] uppercase tracking-[-0.5px] font-['Space_Grotesk',sans-serif]">HP remaining</span>
                       <span className="text-primary text-[9px] font-['Space_Grotesk',sans-serif]">{hpPct(mvp)}%</span>
                     </div>
                     <div className="h-[4px] bg-surface-container rounded-full overflow-hidden">
@@ -337,7 +329,7 @@ ${playersAlive} party members survived.`;
                       </div>
                       <div>
                         <p className="text-[9px] uppercase tracking-[0.9px] text-on-surface-variant font-['Space_Grotesk',sans-serif]">Taken</p>
-                        <p className="text-[13px] font-semibold text-on-surface">{stats?.combatantStats?.[c.id]?.damageTaken ?? (c.hp.max - c.hp.current)}</p>
+                        <p className="text-[13px] font-semibold text-on-surface">{stats?.combatantStats?.[c.id]?.damageTaken ?? 0}</p>
                       </div>
                       <div>
                         <p className="text-[9px] uppercase tracking-[0.9px] text-on-surface-variant font-['Space_Grotesk',sans-serif]">Healed</p>
@@ -535,7 +527,7 @@ ${playersAlive} party members survived.`;
           .slice(0, 5)
           .filter(e => e.totalDamage > 0);
 
-        const topByCount = [...entries]
+        const topByCount = entries.filter(entry => entry.count > 0)
           .sort((a, b) => b.count - a.count)
           .slice(0, 5);
 

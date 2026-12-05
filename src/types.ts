@@ -249,7 +249,8 @@ export interface EncounterStats {
   playersFallen: number;
   enemiesDefeated: number;
   enemiesEscaped: number;
-  roundDurations?: number[];
+  roundDurations?: (number | null)[];
+  roundTimingComplete?: boolean;
   highlights: EncounterHighlight[];
   combatantStats?: Record<string, {
     name: string;
@@ -319,9 +320,9 @@ export interface Encounter {
   sessionName?: string;
   campaignId?: string;
   campaignName?: string;
-  encounterStats?: EncounterStats;
+  encounterStats?: EncounterStats | null;
   trackingData?: Record<string, { damageTaken: number; healingReceived: number; damageDone: number; kills: number; name: string; type: string }>;
-  completedAt?: string;
+  completedAt?: string | null;
   backgroundOpacity?: number;
   panelOpacity?: number;
   animationLevel?: AnimationLevel;
@@ -407,6 +408,14 @@ export type LogEventType =
   | 'encounter_end'
   | 'spell_cast' | 'action_used'
   | 'concentration_start' | 'concentration_end';
+
+export interface CombatantUpdateOptions {
+  isDamage?: boolean;
+  damageType?: string;
+  actionName?: string;
+  actionCategory?: LogEntry['actionCategory'];
+  actor?: Combatant;
+}
 
 export interface LogEntry {
   id: string;

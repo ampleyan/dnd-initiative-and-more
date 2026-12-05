@@ -2,11 +2,15 @@ import { Router } from 'express';
 import type { Server } from 'socket.io';
 import { normalizePlayerViewSettings, normalizeWeather } from '../src/lib/playerViewSettings.ts';
 
+import { updateEncounterTiming } from '../db/encounterTiming.ts';
+
 export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server) {
   const router = Router();
+  const parseStats = (stats: any) => typeof stats === 'string' ? (stats ? JSON.parse(stats) : null) : stats;
   const formatEncounter = (encounter: any, view: 'list' | 'detail' | 'session') => {
+    const { combatTiming, ...fields } = encounter;
     const formatted = {
-      ...encounter,
+      ...fields,
       lastModified: encounter.createdAt,
       isEncounterActive: !!encounter.isEncounterActive,
       showSummary: !!encounter.showSummary,
@@ -196,8 +200,9 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
   router.post('/encounters', (req, res) => {
     if (!dbAvailable) return res.status(503).json({ success: false, message: 'DB not available' });
     const { id, name, currentRound, isEncounterActive, showSummary, backgroundImage, youtubeUrl, musicUrl, folder, difficulty, backgroundOpacity, panelOpacity, sessionId, soundIds, huePreset, animationLevel, waves, playerViewSettings, weather } = req.body;
-    db.prepare('INSERT INTO encounters (id, name, currentRound, isEncounterActive, showSummary, backgroundImage, youtubeUrl, musicUrl, folder, difficulty, backgroundOpacity, panelOpacity, sessionId, soundIds, huePreset, animationLevel, playerViewSettings, weather) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, name, currentRound || 1, isEncounterActive ? 1 : 0, showSummary ? 1 : 0, backgroundImage || '', youtubeUrl || '', musicUrl || '', folder || '', difficulty || '', backgroundOpacity ?? 0.22, panelOpacity ?? 0.92, sessionId || null, soundIds ? JSON.stringify(soundIds) : null, huePreset || '', animationLevel ?? 'minimal', JSON.stringify(normalizePlayerViewSettings(playerViewSettings)), normalizeWeather(weather));
+    db.prepare('INSERT INTO encounters (id, name, currentRound, isEncounterActive, showSummary, backgroundImage, youtubeUrl, musicUrl, folder, difficulty, backgroundOpacity, panelOpacity, sessionId, soundIds, huePreset, animationLevel, playerViewSettings, weather, combatTiming) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, name, currentRound || 1, isEncounterActive ? 1 : 0, showSummary ? 1 : 0, backgroundImage || '', youtubeUrl || '', musicUrl || '', folder || '', difficulty || '', backgroundOpacity ?? 0.22, panelOpacity ?? 0.92, sessionId || null, soundIds ? JSON.stringify(soundIds) : null, huePreset || '', animationLevel ?? 'minimal', JSON.stringify(normalizePlayerViewSettings(playerViewSettings)), normalizeWeather(weather),
+        isEncounterActive ? JSON.stringify(updateEncounterTiming({ combatTiming: null, isEncounterActive: 0, currentRound: 1 }, true, currentRound || 1, null).clock) : null);
     io.emit('encounter-updated', { encounterId: id });
     if (waves) db.prepare('UPDATE encounters SET waves = ? WHERE id = ?').run(JSON.stringify(waves), id);
     res.status(201).json({ id, name });
@@ -227,7 +232,10 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
       variants = undefined,
       sceneStart = undefined,
     } = req.body;
-    const statsJson = typeof encounterStats === 'string' ? encounterStats : (encounterStats ? JSON.stringify(encounterStats) : existing.encounterStats);
+    const suppliedStats = parseStats(encounterStats);
+    const { clock, stats } = updateEncounterTiming(existing, !!isEncounterActive, currentRound, suppliedStats);
+    const statsJson = stats ? JSON.stringify(stats) : null;
+    const clockJson = clock ? JSON.stringify(clock) : null;
     const soundIdsJson = soundIds !== undefined ? JSON.stringify(soundIds) : existing.soundIds;
     const trackingJson = trackingData !== undefined ? (typeof trackingData === 'string' ? trackingData : JSON.stringify(trackingData)) : existing.trackingData;
     const notesJson = notes !== undefined ? JSON.stringify(notes) : existing.notes;
@@ -240,7 +248,7 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
       UPDATE encounters
       SET name = ?, currentRound = ?, currentTurnIndex = ?, isEncounterActive = ?,
           showSummary = ?, backgroundImage = ?, youtubeUrl = ?, musicUrl = ?,
-          encounterStats = ?, folder = ?, completedAt = ?, difficulty = ?,
+          encounterStats = ?, combatTiming = ?, folder = ?, completedAt = ?, difficulty = ?,
           backgroundOpacity = ?, panelOpacity = ?, soundIds = ?, huePreset = ?, animationLevel = ?,
           trackingData = ?, favorite = ?, lairActionsEnabled = ?, notes = ?, waves = ?, playerViewSettings = ?, weather = ?,
           budget = ?, variants = ?, sceneStart = ?
@@ -248,13 +256,13 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
     `).run(
       name, currentRound, currentTurnIndex, isEncounterActive ? 1 : 0,
       showSummary ? 1 : 0, backgroundImage, youtubeUrl, musicUrl,
-      statsJson, folder, completedAt, difficulty,
+      statsJson, clockJson, folder, completedAt, difficulty,
       backgroundOpacity, panelOpacity, soundIdsJson, huePreset, animationLevel,
       trackingJson, favorite ? 1 : 0, lairActionsEnabled ? 1 : 0, notesJson, wavesJson, playerViewSettingsJson, normalizeWeather(weather),
       budgetJson, variantsJson, sceneStartJson, req.params.id
     );
     io.to(`encounter:${req.params.id}`).emit('encounter-updated', { encounterId: req.params.id });
-    res.json({ success: true });
+    res.json({ success: true, encounterStats: stats });
   });
 
   router.delete('/encounters/bulk', (req, res) => {
@@ -371,6 +379,7 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
     if (!Array.isArray(combatantList)) return res.status(400).json({ success: false, message: 'combatants must be an array' });
 
     const bulkUpdate = db.transaction(() => {
+      let encounterStatsResult;
       if (encounter) {
         const existing = db.prepare('SELECT * FROM encounters WHERE id = ?').get(encounterId) as any;
         if (existing) {
@@ -387,7 +396,13 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
             playerViewSettings = undefined, weather = existing.weather ?? 'none',
             budget = undefined, variants = undefined, sceneStart = undefined,
           } = encounter;
-          const statsJson = typeof encounterStats === 'string' ? encounterStats : (encounterStats ? JSON.stringify(encounterStats) : existing.encounterStats);
+          const suppliedStats = parseStats(encounterStats);
+          const startsNewRun = isEncounterActive && encounter.encounterStats === null;
+          const previous = startsNewRun ? { ...existing, isEncounterActive: 0, combatTiming: null } : existing;
+          const { clock, stats } = updateEncounterTiming(previous, !!isEncounterActive, currentRound, suppliedStats);
+          encounterStatsResult = stats;
+          const statsJson = stats ? JSON.stringify(stats) : null;
+          const clockJson = clock ? JSON.stringify(clock) : null;
           const soundIdsJson = soundIds !== undefined ? JSON.stringify(soundIds) : existing.soundIds;
           const trackingJson = trackingData !== undefined ? (typeof trackingData === 'string' ? trackingData : JSON.stringify(trackingData)) : existing.trackingData;
           const playerViewSettingsJson = playerViewSettings !== undefined ? JSON.stringify(normalizePlayerViewSettings(playerViewSettings)) : existing.playerViewSettings;
@@ -398,7 +413,7 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
             UPDATE encounters
             SET name = ?, currentRound = ?, currentTurnIndex = ?, isEncounterActive = ?,
                 showSummary = ?, backgroundImage = ?, youtubeUrl = ?, musicUrl = ?,
-                encounterStats = ?, folder = ?, completedAt = ?, difficulty = ?,
+                encounterStats = ?, combatTiming = ?, folder = ?, completedAt = ?, difficulty = ?,
                 backgroundOpacity = ?, panelOpacity = ?, soundIds = ?, trackingData = ?,
                 lairActionsEnabled = ?, playerViewSettings = ?, weather = ?,
                 budget = ?, variants = ?, sceneStart = ?
@@ -406,7 +421,7 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
           `).run(
             name, currentRound, currentTurnIndex, isEncounterActive ? 1 : 0,
             showSummary ? 1 : 0, backgroundImage, youtubeUrl, musicUrl,
-            statsJson, folder, completedAt, difficulty,
+            statsJson, clockJson, folder, completedAt, difficulty,
             backgroundOpacity, panelOpacity, soundIdsJson, trackingJson,
             lairActionsEnabled ? 1 : 0, playerViewSettingsJson, normalizeWeather(weather),
             budgetJson, variantsJson, sceneStartJson, encounterId
@@ -428,13 +443,13 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
         );
         updated++;
       }
-      return updated;
+      return { updated, encounterStats: encounterStatsResult };
     });
 
     try {
-      const updated = bulkUpdate();
+      const result = bulkUpdate();
       io.to(`encounter:${encounterId}`).emit('encounter-updated', { encounterId });
-      res.json({ success: true, updated });
+      res.json({ success: true, ...result });
     } catch (e: any) {
       res.status(500).json({ success: false, message: e.message });
     }

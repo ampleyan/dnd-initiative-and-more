@@ -12,7 +12,7 @@ import { usePlayerActions } from './usePlayerActions';
 import { useCampaignActions } from './useCampaignActions';
 import { useEncounterManagement } from './useEncounterManagement';
 import { sortWithCompanions } from '../lib/combatantUtils';
-import { computeEncounterStats, enrichStatsFromLog, CombatantTracking } from '../lib/encounterStats';
+import { computeEncounterStats, enrichStatsFromLog, getEncounterOutcome, isHostileCombatant, recordRoundDuration, CombatantTracking } from '../lib/encounterStats';
 import { toPlayerLog } from '../lib/playerLog';
 
 function mergePlayerSpellSlots(rosterSlots: SpellSlots | undefined, combatantSlots: SpellSlots | undefined): SpellSlots | undefined {
@@ -127,6 +127,11 @@ export function useAppState() {
   useEffect(() => {
     const prev = currentEncounterIdRef.current;
     currentEncounterIdRef.current = currentEncounterId;
+    if (prev && prev !== currentEncounterId) {
+      setCombatLog([]);
+      roundStartTimeRef.current = null;
+      roundDurationsRef.current = [];
+    }
     if (socketRef.current?.connected) {
       if (prev && prev !== currentEncounterId) {
         socketRef.current.emit('leave-encounter', prev);
@@ -373,23 +378,22 @@ export function useAppState() {
 
   useEffect(() => {
     if (isPlayerView || !isEncounterActive || autoEndingRef.current) return;
-    const enemies = combatants.filter(c => c.type !== 'player');
+    const enemies = combatants.filter(isHostileCombatant);
     if (enemies.length === 0) return;
     if (enemies.every(c => c.hp.current <= 0)) {
       autoEndingRef.current = true;
       setTimeout(() => { autoEndingRef.current = false; }, 2000);
       (async () => {
         if (roundStartTimeRef.current !== null) {
-          roundDurationsRef.current = [...roundDurationsRef.current, Date.now() - roundStartTimeRef.current];
+          recordRoundDuration(roundDurationsRef.current, currentRound, Date.now() - roundStartTimeRef.current);
           roundStartTimeRef.current = null;
         }
-        const rawStats = computeEncounterStats(combatants, currentRound, combatantTracking);
+        const rawStats = computeEncounterStats(combatants, Math.max(currentRound, roundDurationsRef.current.length), combatantTracking);
         const stats = enrichStatsFromLog({ ...rawStats, roundDurations: roundDurationsRef.current }, combatLogRef.current);
         roundDurationsRef.current = [];
         setCombatantTracking({});
         setEncounterStats(stats);
-        const allFallen = combatants.filter(c => c.type === 'player').every(c => c.hp.current <= 0);
-        addLogEntryRef.current?.({ type: 'encounter_end', actorName: 'Encounter', detail: allFallen ? 'Defeat' : 'Victory!' });
+        addLogEntryRef.current?.({ type: 'encounter_end', actorName: 'Encounter', detail: getEncounterOutcome(combatants) });
         setIsEncounterActive(false);
         setShowSummary(true);
         setCurrentRound(1);
@@ -400,7 +404,10 @@ export function useAppState() {
         setCombatants(updatedCombatants);
         if (isDbAvailable && currentEncounterIdRef.current) {
           const encId = currentEncounterIdRef.current;
-          api.encounters.update(encId, { name: encounterName, currentRound: 1, currentTurnIndex: 0, isEncounterActive: false, showSummary: true, encounterStats: stats, completedAt: new Date().toISOString() })
+          api.combatants.bulkUpdate(encId, updatedCombatants, { name: encounterName, currentRound: 1, currentTurnIndex: 0, isEncounterActive: false, showSummary: true, encounterStats: stats, completedAt: new Date().toISOString() })
+            .then(({ encounterStats: saved }) => {
+              if (saved) setEncounterStats(current => current === stats ? saved : current);
+            })
             .catch((e: unknown) => console.error('[endEncounter] persist failed:', e));
           updatedCombatants
             .filter(c => c.type === 'player' && c.playerId)
@@ -446,7 +453,8 @@ export function useAppState() {
     setIsInitiativeModalOpen,
     setIsEditModalOpen,
     setEncounterStats,
-    combatLog,
+    combatLogRef,
+    setCombatLog,
     isSyncingRef,
     lastWriteEndRef,
     roundStartTimeRef,

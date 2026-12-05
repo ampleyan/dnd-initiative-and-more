@@ -6,7 +6,7 @@ import { CONDITIONS } from '../constants';
 
 interface AoEActionBarProps {
   selectedCombatants: Combatant[];
-  onApply: (updates: Combatant[]) => void;
+  onApply: (updates: Combatant[], isDamage: boolean) => void;
   onApplyKeepSelection: (updates: Combatant[]) => void;
   onClear: () => void;
   onPerTarget: () => void;
@@ -31,7 +31,7 @@ export const AoEActionBar: React.FC<AoEActionBarProps> = ({
       const newHp = Math.max(0, c.hp.current - (amount - tempAbsorb));
       return { ...c, hp: { ...c.hp, current: newHp }, tempHp: newTemp };
     });
-    onApply(updated);
+    onApply(updated, true);
     setValue('');
   };
 
@@ -42,7 +42,7 @@ export const AoEActionBar: React.FC<AoEActionBarProps> = ({
       ...c,
       hp: { ...c.hp, current: Math.min(c.hp.max, c.hp.current + amount) },
     }));
-    onApply(updated);
+    onApply(updated, false);
     setValue('');
   };
 
