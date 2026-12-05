@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import type { Combatant, LogEntry, MonsterAction, Spell } from '../types';
+import type { Combatant, LogEntry, MonsterAction, Spell, CombatantUpdateOptions } from '../types';
 import { applyDamage, applyHeal } from '../lib/combatantUtils';
 
 export interface ActionApplication {
@@ -18,7 +18,7 @@ export interface ActionApplication {
 interface ActionExecutionParams {
   combatants: Combatant[];
   spells: Spell[];
-  handleUpdateCombatant: (combatant: Combatant, damageType?: string, actionName?: string) => void;
+  handleUpdateCombatant: (combatant: Combatant, options?: CombatantUpdateOptions) => void;
   handleUpdateSpellSlot: (playerId: string, level: number, used: number) => void;
   triggerConCheck: (combatantId: string, dc: number) => void;
   addLogEntry: (entry: Omit<LogEntry, 'id' | 'round' | 'timestamp'>) => void;
@@ -144,7 +144,7 @@ export function useActionExecution({
       const original = combatants.find(combatant => combatant.id === id);
       if (original && JSON.stringify(original) !== JSON.stringify(updated)) {
         const isDamageTarget = effect === 'damage' && targetIds.includes(id);
-        handleUpdateCombatant(updated, isDamageTarget ? damageType : undefined, actionName);
+        handleUpdateCombatant(updated, { isDamage: isDamageTarget, damageType, actionName, actionCategory, actor: actorCombatant });
       }
     }
 

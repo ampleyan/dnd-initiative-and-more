@@ -9,13 +9,28 @@ export type CombatantTracking = Record<string, {
   type: string;
 }>;
 
+export function isHostileCombatant(combatant: Combatant): boolean {
+  return (combatant.type === 'monster' || combatant.type === 'npc') && !combatant.isFriendly && !combatant.ownerId;
+}
+
+export function getEncounterOutcome(combatants: Combatant[]): 'Defeat' | 'Victory' | 'Complete' {
+  const players = combatants.filter(c => c.type === 'player');
+  if (players.length > 0 && players.every(c => c.hp.current <= 0)) return 'Defeat';
+  const enemies = combatants.filter(isHostileCombatant);
+  return enemies.length > 0 && enemies.every(c => c.hp.current <= 0) ? 'Victory' : 'Complete';
+}
+
+export function recordRoundDuration(durations: number[], round: number, elapsed: number) {
+  durations[round - 1] = (durations[round - 1] ?? 0) + Math.max(0, elapsed);
+}
+
 export function computeEncounterStats(
   combatants: Combatant[],
   rounds: number,
   tracking: CombatantTracking
 ): EncounterStats {
   const players = combatants.filter(c => c.type === 'player');
-  const monsters = combatants.filter(c => (c.type === 'monster' || c.type === 'npc') && !c.isFriendly);
+  const monsters = combatants.filter(isHostileCombatant);
 
   const playersAlive = players.filter(c => c.hp.current > 0).length;
   const playersFallen = players.filter(c => c.hp.current <= 0).length;
@@ -25,11 +40,11 @@ export function computeEncounterStats(
   const highlights: EncounterStats['highlights'] = [];
 
   if (playersFallen === 0 && players.length > 0) {
-    highlights.push({ icon: 'Shield', label: 'No Casualties', value: 'No party members fell' });
+    highlights.push({ icon: 'Shield', label: 'Party Standing', value: 'All party members finished above 0 HP' });
   }
   if (playersFallen > 0) {
     const fallen = players.filter(c => c.hp.current <= 0).map(c => c.name).join(', ');
-    highlights.push({ icon: 'Skull', label: 'Fell in Battle', value: fallen });
+    highlights.push({ icon: 'Skull', label: 'Ended at 0 HP', value: fallen });
   }
   if (enemiesDefeated === monsters.length && monsters.length > 0) {
     highlights.push({ icon: 'Swords', label: 'Total Annihilation', value: 'All enemies defeated' });
@@ -38,14 +53,15 @@ export function computeEncounterStats(
     highlights.push({ icon: 'Wind', label: 'Enemies Remaining', value: `${enemiesEscaped} foe${enemiesEscaped > 1 ? 's' : ''} still standing` });
   }
 
-  const lowestHpPlayer = [...players].sort((a, b) => (a.hp.current / a.hp.max) - (b.hp.current / b.hp.max))[0];
-  const closestCallRatio = lowestHpPlayer && lowestHpPlayer.hp.max > 0 ? lowestHpPlayer.hp.current / lowestHpPlayer.hp.max : 1;
-  if (lowestHpPlayer && lowestHpPlayer.hp.current > 0 && closestCallRatio < 0.5) {
+  const standing = players.filter(c => c.hp.current > 0 && c.hp.max > 0)
+    .sort((a, b) => (a.hp.current / a.hp.max) - (b.hp.current / b.hp.max));
+  const lowestHpPlayer = standing[0];
+  if (lowestHpPlayer && lowestHpPlayer.hp.current / lowestHpPlayer.hp.max < 0.5) {
     highlights.push({ icon: 'Heart', label: 'Close Call', value: `${lowestHpPlayer.name} at ${lowestHpPlayer.hp.current}/${lowestHpPlayer.hp.max} HP` });
   }
 
-  const highestHpPlayer = [...players].sort((a, b) => (b.hp.current / b.hp.max) - (a.hp.current / a.hp.max))[0];
-  if (highestHpPlayer && highestHpPlayer.hp.current > 0 && players.length > 1) {
+  const highestHpPlayer = standing.at(-1);
+  if (highestHpPlayer && players.length > 1) {
     highlights.push({ icon: 'Star', label: 'Top Survivor', value: `${highestHpPlayer.name} — ${highestHpPlayer.hp.current}/${highestHpPlayer.hp.max} HP remaining` });
   }
 
@@ -85,7 +101,7 @@ export function enrichStatsFromLog(
         count: 0,
       };
     }
-    actionStats[key].count += 1;
+    if (entry.type === 'action_used' || entry.type === 'spell_cast') actionStats[key].count += 1;
     if (entry.type === 'damage') actionStats[key].totalDamage += entry.value ?? 0;
     if (entry.type === 'heal') actionStats[key].totalHealing += entry.value ?? 0;
   }
@@ -112,8 +128,8 @@ export function enrichStatsFromLog(
   if (mostTargeted && mostTargeted.count >= 2) {
     highlights.push({
       icon: 'Shield',
-      label: 'Most Targeted',
-      value: `${mostTargeted.name} — attacked ${mostTargeted.count} time${mostTargeted.count > 1 ? 's' : ''}`,
+      label: 'Most Hits Taken',
+      value: `${mostTargeted.name} — hit ${mostTargeted.count} time${mostTargeted.count > 1 ? 's' : ''}`,
     });
   }
 

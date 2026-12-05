@@ -9,7 +9,7 @@ interface MultiTargetDamageModalProps {
   isOpen: boolean;
   onClose: () => void;
   combatants: Combatant[];
-  onApply: (updates: Combatant[]) => void;
+  onApply: (updates: Combatant[], isDamage: boolean) => void;
 }
 
 export const MultiTargetDamageModal: React.FC<MultiTargetDamageModalProps> = ({
@@ -50,7 +50,7 @@ export const MultiTargetDamageModal: React.FC<MultiTargetDamageModalProps> = ({
         return mode === 'damage' ? applyDamage(c, amount).updated : applyHeal(c, amount);
       })
       .filter(Boolean) as Combatant[];
-    if (updated.length > 0) onApply(updated);
+    if (updated.length > 0) onApply(updated, mode === 'damage');
     onClose();
   };
 

@@ -192,6 +192,39 @@ describe('Encounters API', () => {
     expect(Array.isArray(res.body)).toBe(true);
   });
 
+  it('persists elapsed time by round across reads, backward turns, and completion', async () => {
+    const agent = await loginAdmin();
+    const url = '/api/encounters/enc-timing';
+    await agent.post('/api/encounters').send({ id: 'enc-timing', name: 'Timed encounter' });
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      clock.mockReturnValue(1_000);
+      expect((await agent.put(url).send({ currentRound: 1, isEncounterActive: true })).status).toBe(200);
+      clock.mockReturnValue(3_000);
+      expect((await agent.put(url + '/combatants/bulk').send({ combatants: [], encounter: { currentRound: 2 } })).status).toBe(200);
+      expect((await agent.get(url)).status).toBe(200);
+      clock.mockReturnValue(6_000);
+      await agent.put(url).send({ currentRound: 1 });
+      clock.mockReturnValue(7_000);
+      const ended = await agent.put(url).send({
+        currentRound: 1, isEncounterActive: false, showSummary: true,
+        encounterStats: { totalRounds: 1, roundDurations: [999] },
+      });
+      const timing = { totalRounds: 2, roundDurations: [3_000, 3_000], roundTimingComplete: true };
+      expect(ended.body.encounterStats).toMatchObject(timing);
+      expect((await agent.get(url)).body.encounterStats).toMatchObject(timing);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('labels time unavailable when a legacy encounter has no saved clock', async () => {
+    const { updateEncounterTiming } = await import('../db/encounterTiming');
+    expect(updateEncounterTiming({ combatTiming: null, isEncounterActive: 1, currentRound: 3 }, false, 1, {
+      totalRounds: 3, playersAlive: 1, playersFallen: 0, enemiesDefeated: 0, enemiesEscaped: 1, highlights: [],
+    }).stats).toMatchObject({ totalRounds: 3, roundDurations: [], roundTimingComplete: false });
+  });
+
   it('creates an encounter', async () => {
     const agent = await loginAdmin();
     const res = await agent.post('/api/encounters').send({

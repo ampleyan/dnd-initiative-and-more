@@ -1,8 +1,8 @@
 import React from 'react';
-import { Edit2, Sparkles, Shield, Heart, Zap, ArrowDown, EyeOff, Wind, ChevronDown, ChevronUp, Swords, UserPlus, X, Search, Trash2, BookOpen, Target, GripVertical, RotateCcw, Wand2, MoreHorizontal, RefreshCw } from 'lucide-react';
+import { Edit2, Sparkles, Shield, ShieldPlus, Heart, Zap, ArrowDown, EyeOff, Wind, ChevronDown, ChevronUp, Swords, UserPlus, X, Search, Trash2, BookOpen, Target, GripVertical, RotateCcw, Wand2, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import type { DragControls } from 'motion/react';
-import { Combatant, MonsterTemplate } from '../types';
+import { Combatant, MonsterTemplate, type CombatantUpdateOptions } from '../types';
 import { cn } from '../lib/utils';
 import { getSpellSaveDc, applyDamage, applyHeal } from '../lib/combatantUtils';
 import { INITIATIVE_COLORS, CONDITIONS } from '../constants';
@@ -95,7 +95,7 @@ interface CombatantRowProps {
   onEdit: () => void;
   onStatus: () => void;
   onQuickAction: (mode?: 'damage' | 'heal' | 'tempHp') => void;
-  onUpdate: (updated: Combatant) => void;
+  onUpdate: (updated: Combatant, options?: CombatantUpdateOptions) => void;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onSelect?: () => void;
@@ -201,7 +201,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
       } else if (combatant.type === 'player' && !wasDeathSaves && updated.hp.current === 0) {
         addLogEntry?.({ type: 'creature_downed', actorName: combatant.name, actorId: combatant.id });
       }
-      onUpdate(updated);
+      onUpdate(updated, { isDamage: true });
       if (actualDamage > 0) {
         onConcentrationCheckTriggered?.(Math.max(10, Math.floor(actualDamage / 2)));
       }
@@ -217,7 +217,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
         onUpdate(applyHeal(combatant, newCurrent - combatant.hp.current));
       } else if (newCurrent < combatant.hp.current) {
         const { updated } = applyDamage(combatant, combatant.hp.current - newCurrent);
-        onUpdate(updated);
+        onUpdate(updated, { isDamage: true });
       } else {
         onUpdate(combatant);
       }
@@ -232,9 +232,9 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
     const newCurrent = Math.max(0, combatant.hp.current - actualDamage);
     const updated: Combatant = { ...combatant, hp: { ...combatant.hp, current: newCurrent }, tempHp: newTemp };
     if (newCurrent === 0 && combatant.type === 'player' && !combatant.deathSaves) {
-      onUpdate({ ...updated, deathSaves: { successes: 0, failures: 0, stable: false } });
+      onUpdate({ ...updated, deathSaves: { successes: 0, failures: 0, stable: false } }, { isDamage: true });
     } else {
-      onUpdate(updated);
+      onUpdate(updated, { isDamage: true });
     }
     if (actualDamage > 0) {
       onConcentrationCheckTriggered?.(Math.max(10, Math.floor(actualDamage / 2)));
@@ -536,7 +536,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                     } else if (ds.successes >= 3) {
                       onUpdate({ ...updated, deathSaves: { ...ds, stable: true } });
                     } else {
-                      onUpdate(updated);
+                      onUpdate(updated, { isDamage: true });
                     }
                   }}
                 />
@@ -630,9 +630,14 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                   type="button"
                   onClick={event => { event.stopPropagation(); onQuickAction('tempHp'); }}
                   aria-label={`Temporary HP for ${name}`}
-                  className="min-h-11 shrink-0 rounded px-2 text-xs font-bold text-sky-300 bg-sky-400/10 hover:bg-sky-400/20 transition-colors"
+                  title={`Temporary HP: ${combatant.tempHp ?? 0}`}
+                  className={cn(
+                    'inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-1.5 text-xs font-semibold tabular-nums transition-colors hover:bg-surface-container-highest hover:text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                    (combatant.tempHp ?? 0) > 0 ? 'text-primary' : 'text-outline',
+                  )}
                 >
-                  {(combatant.tempHp ?? 0) > 0 ? `+${combatant.tempHp} Temp HP` : 'Temp HP'}
+                  <ShieldPlus className="size-4 shrink-0" aria-hidden="true" />
+                  {(combatant.tempHp ?? 0) > 0 && <span>+{combatant.tempHp}</span>}
                 </button>
                 {editingHp ? (
                   <input

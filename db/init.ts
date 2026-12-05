@@ -76,6 +76,7 @@ export function initDatabase(): { db: any; dbAvailable: boolean } {
       ['encounters', "huePreset TEXT DEFAULT ''"],
       ['encounters', 'sessionId TEXT DEFAULT NULL'],
       ['encounters', 'trackingData TEXT DEFAULT NULL'],
+      ['encounters', 'combatTiming TEXT DEFAULT NULL'],
       ['combatants', 'tempHp INTEGER DEFAULT 0'],
       ['combatants', 'ownerId TEXT DEFAULT NULL'],
       ['combatants', "customTagDescriptions TEXT DEFAULT '{}'"],

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Combatant, Encounter, MonsterTemplate, Player, Sound, Spell } from '../types';
+import { Combatant, Encounter, MonsterTemplate, Player, Sound, Spell, type CombatantUpdateOptions } from '../types';
 import { EditCombatantModal } from './EditCombatantModal';
 import { StatusManagerModal } from './StatusManagerModal';
 import { InitiativeModal } from './InitiativeModal';
@@ -12,7 +12,7 @@ interface ModalsContainerProps {
   setIsEditModalOpen: (open: boolean) => void;
   editingCombatant: Combatant | undefined;
   editingCombatantDisplayName?: string;
-  handleUpdateCombatant: (updated: Combatant) => void;
+  handleUpdateCombatant: (updated: Combatant, options?: CombatantUpdateOptions) => void;
   handleDeleteCombatant: (id: string) => void;
 
   isStatusModalOpen: boolean;
