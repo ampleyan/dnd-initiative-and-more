@@ -94,11 +94,12 @@ interface CombatantRowProps {
   queueIndex: number;
   onEdit: () => void;
   onStatus: () => void;
-  onQuickAction: (mode?: 'damage' | 'heal') => void;
+  onQuickAction: (mode?: 'damage' | 'heal' | 'tempHp') => void;
   onUpdate: (updated: Combatant) => void;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onSelect?: () => void;
+  onOpenDetails?: () => void;
   displayName?: string;
   showOrderInName?: boolean;
   addLogEntry?: (entry: Omit<import('../types').LogEntry, 'id' | 'round'>) => void;
@@ -135,6 +136,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
   onMoveUp,
   onMoveDown,
   onSelect,
+  onOpenDetails,
   displayName,
   showOrderInName,
   addLogEntry,
@@ -246,14 +248,8 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
     applyQuickDamage(amount);
   };
 
-  const beginTempHpEdit = () => {
-    setHpInput(`t${combatant.tempHp ?? ''}`);
-    setEditingHp(true);
-    setTimeout(() => {
-      hpInputRef.current?.focus();
-      hpInputRef.current?.setSelectionRange(1, hpInputRef.current.value.length);
-    }, 0);
-  };
+  const name = displayName ?? combatant.name;
+  const Name = onOpenDetails && !multiSelectMode ? 'button' : 'span';
 
   const getInitiativeColor = (initiative: number) => {
     const idx = Math.min(Math.max(Math.floor(initiative), 1), 20) - 1;
@@ -409,10 +405,18 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                   </span>
                 )}
                 <span className="flex items-center gap-0 min-w-0 overflow-hidden">
-                  <span className={cn(
-                    "text-sm font-headline font-bold leading-none truncate",
-                    isActive ? "text-on-surface" : "text-on-surface/80"
-                  )}>{displayName ?? combatant.name}</span>
+                  <Name
+                    {...(Name === 'button' && {
+                      type: 'button',
+                      'aria-label': `View details for ${name}`,
+                      onClick: (event: React.MouseEvent) => { event.stopPropagation(); onOpenDetails?.(); },
+                    })}
+                    className={cn(
+                      "text-left text-sm font-headline font-bold leading-none truncate",
+                      Name === 'button' && "min-h-11 hover:underline",
+                      isActive ? "text-on-surface" : "text-on-surface/80"
+                    )}
+                  >{name}</Name>
                   {turnStartedAt && <TurnTimer startedAt={turnStartedAt} />}
                 </span>
               </h3>
@@ -622,23 +626,14 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                 {(() => { const dc = getSpellSaveDc(combatant); return dc !== null ? <span className="text-violet-400" title="Spell Save DC">DC {dc}</span> : null; })()}
               </div>
               <div className="flex items-center gap-1.5">
-                {(combatant.tempHp ?? 0) > 0 ? (
-                  <button
-                    onClick={e => { e.stopPropagation(); beginTempHpEdit(); }}
-                    title="Edit temp HP"
-                    className="text-[10px] font-bold text-sky-400 bg-sky-400/10 hover:bg-sky-400/20 px-1.5 py-0.5 rounded transition-colors"
-                  >
-                    +{combatant.tempHp} THP
-                  </button>
-                ) : !editingHp && (
-                  <button
-                    onClick={e => { e.stopPropagation(); beginTempHpEdit(); }}
-                    title="Add temp HP"
-                    className="text-[10px] font-bold text-sky-400/40 hover:text-sky-400 hover:bg-sky-400/10 px-1 py-0.5 rounded transition-colors opacity-0 group-hover:opacity-100"
-                  >
-                    +T
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={event => { event.stopPropagation(); onQuickAction('tempHp'); }}
+                  aria-label={`Temporary HP for ${name}`}
+                  className="min-h-11 shrink-0 rounded px-2 text-xs font-bold text-sky-300 bg-sky-400/10 hover:bg-sky-400/20 transition-colors"
+                >
+                  {(combatant.tempHp ?? 0) > 0 ? `+${combatant.tempHp} Temp HP` : 'Temp HP'}
+                </button>
                 {editingHp ? (
                   <input
                     ref={hpInputRef}

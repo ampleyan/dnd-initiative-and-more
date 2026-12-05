@@ -244,6 +244,7 @@ interface MainContentProps {
   handleDeleteCombatant?: (id: string | string[]) => void;
   selectedCombatantId?: string | null;
   setSelectedCombatantId: (id: string | null) => void;
+  onOpenCombatantDetails?: (id: string) => void;
   activeBackground?: string;
   activeBackgroundOpacity?: number;
   activePanelOpacity?: number;
@@ -364,6 +365,7 @@ export const MainContent: React.FC<MainContentProps> = ({
   handleDeleteCombatant,
   selectedCombatantId,
   setSelectedCombatantId,
+  onOpenCombatantDetails,
   activeBackground,
   activeBackgroundOpacity,
   activePanelOpacity,
@@ -1148,6 +1150,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                                 onMoveUp={() => handleMoveCombatant(combatant.id, 'up')}
                                 onMoveDown={() => handleMoveCombatant(combatant.id, 'down')}
                                 onSelect={() => setSelectedCombatantId(combatant.id)}
+                                onOpenDetails={() => (onOpenCombatantDetails ?? setSelectedCombatantId)(combatant.id)}
                                 isPanelSelected={selectedCombatantId === combatant.id}
                                 displayName={displayNames.get(combatant.id)}
                                 showOrderInName={showOrderInName}

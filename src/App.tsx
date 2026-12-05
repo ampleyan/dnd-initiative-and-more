@@ -546,6 +546,11 @@ export default function App() {
     handleDeleteCombatant,
     selectedCombatantId,
     setSelectedCombatantId,
+    onOpenCombatantDetails: (id: string) => {
+      setSelectedCombatantId(id);
+      setSidebarView('details');
+      setIsMobileRightPanelOpen(true);
+    },
     displayNames,
     addLogEntry,
     combatLog,
