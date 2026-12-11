@@ -244,6 +244,7 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
   const multiattackCount = extractMultiattackCount(desc);
   const isMultiTarget = !isPolymorph && (multiattackCount !== null && multiattackCount > 1 || detectMultiTarget(desc, spellData?.range, action?.category));
   const maxTargetCount = multiattackCount && multiattackCount > 1 ? multiattackCount : null;
+  const targetLimit = isMultiTarget ? maxTargetCount : 1;
   const isConcentration = /\bconcentration\b/i.test(desc) || /\bconcentration\b/i.test(spellData?.duration ?? '') || NAME_CONDITION_MAP[name.toLowerCase().trim()] === 'concentrating';
   // Conditions for targets: exclude 'concentrating' — that goes to the caster
   const autoConditions = detectConditions(name, desc).filter(c => c !== 'concentrating');
@@ -287,7 +288,14 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
         c.id === actor.id ? detectedScope !== 'enemies'
         : isSameSide(c) ? detectedScope === 'allies' || detectedScope === 'any'
         : detectedScope === 'enemies' || detectedScope === 'any';
-      setSelectedTargetIds(prev => new Set([...prev].filter(id => { const c = combatants.find(x => x.id === id); return !!c && allowed(c); })));
+      setSelectedTargetIds(prev => {
+        const eligible = [...prev].filter(id => {
+          const combatant = combatants.find(c => c.id === id);
+          return combatant && allowed(combatant);
+        });
+        // When the next action can't take the whole selection, let the DM choose again.
+        return new Set(targetLimit !== null && eligible.length > targetLimit ? [] : eligible);
+      });
       return;
     }
     // Auto-select default group based on detection
@@ -340,10 +348,12 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
     return null;
   })();
 
-  const canApply = selectedTargetIds.size > 0 && (!isPolymorph || polymorphMonster !== null);
+  const canApply = selectedTargetIds.size > 0
+    && (targetLimit === null || selectedTargetIds.size <= targetLimit)
+    && (!isPolymorph || polymorphMonster !== null);
 
   const handleApply = () => {
-    if (selectedTargetIds.size === 0) return;
+    if (!canApply) return;
     if (isPolymorph) {
       if (!polymorphMonster || !onPolymorph) return;
       for (const id of selectedTargetIds) onPolymorph(id, polymorphMonster);
