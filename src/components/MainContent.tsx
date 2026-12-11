@@ -252,7 +252,7 @@ interface MainContentProps {
   selectedCombatantId?: string | null;
   setSelectedCombatantId: (id: string | null) => void;
   onOpenCombatantDetails?: (id: string) => void;
-  onOpenCombatantActions?: (id: string, tab: 'attacks' | 'abilities' | 'spells') => void;
+  onOpenCombatantActions?: (id: string, tab: 'attacks' | 'spells' | 'abilities') => void;
   activeBackground?: string;
   activeBackgroundOpacity?: number;
   activePanelOpacity?: number;

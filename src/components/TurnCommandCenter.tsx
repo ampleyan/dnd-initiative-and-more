@@ -99,17 +99,18 @@ export function TurnCommandCenter({
   const dying = activeCombatant.type === 'player' && activeCombatant.hp.current <= 0 && activeCombatant.deathSaves && !activeCombatant.deathSaves.stable;
   const listedActions = dying ? [] : actions;
   const showBottomRow = !pinned && (listedActions.length > 0 || reminders.length > 0 || visibleLedgerItems.length > 0);
+  const iconButton = cn('inline-flex items-center justify-center rounded-xl border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary', pinned ? 'min-h-11 min-w-11 px-3' : 'min-h-12 min-w-12 px-4');
   const hpButtons = onOpenHpPad && (
     <div className={cn('flex gap-2', pinned ? 'shrink-0' : 'w-full sm:w-auto')}>
-      <button type="button" onClick={() => onOpenHpPad('damage')} className={cn('inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-red-400/50 bg-red-400/15 px-4 text-sm font-bold text-red-200 transition-colors hover:bg-red-400/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-none', pinned ? 'min-h-11' : 'min-h-12')}>
-        <Swords className="size-4" aria-hidden="true" /> Damage
+      <button type="button" onClick={() => onOpenHpPad('damage')} aria-label="Damage" title="Damage" className={cn(iconButton, 'flex-1 border-red-400/50 bg-red-400/15 text-red-200 hover:bg-red-400/25 sm:flex-none')}>
+        <Swords className="size-5" aria-hidden="true" />
       </button>
-      <button type="button" onClick={() => onOpenHpPad('heal')} className={cn('inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-400/10 px-4 text-sm font-bold text-emerald-200 transition-colors hover:bg-emerald-400/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-none', pinned ? 'min-h-11' : 'min-h-12')}>
-        <Heart className="size-4" aria-hidden="true" /> Heal
+      <button type="button" onClick={() => onOpenHpPad('heal')} aria-label="Heal" title="Heal" className={cn(iconButton, 'flex-1 border-emerald-400/50 bg-emerald-400/10 text-emerald-200 hover:bg-emerald-400/20 sm:flex-none')}>
+        <Heart className="size-5" aria-hidden="true" />
       </button>
       {onOpenSpells && !!activeCombatant.spells?.length && (
-        <button type="button" onClick={onOpenSpells} aria-label="Spells" title="Spells" className={cn('inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-violet-400/50 bg-violet-400/10 px-4 text-sm font-bold text-violet-200 transition-colors hover:bg-violet-400/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-none', pinned ? 'min-h-11' : 'min-h-12')}>
-          <Sparkles className="size-4" aria-hidden="true" /> <span className={pinned ? 'sr-only' : undefined}>Spells</span>
+        <button type="button" onClick={onOpenSpells} aria-label="Spells" title="Spells" className={cn(iconButton, 'flex-1 border-violet-400/50 bg-violet-400/10 text-violet-200 hover:bg-violet-400/20 sm:flex-none')}>
+          <Sparkles className="size-5" aria-hidden="true" />
         </button>
       )}
     </div>

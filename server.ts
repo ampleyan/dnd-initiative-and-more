@@ -80,6 +80,15 @@ async function startServer() {
 
   // Settings helpers + env seeding
   const { getSetting, setSetting } = createSettingsHelpers(db, dbAvailable);
+
+  // Spell icons live in the Foundry install. Without a local copy, hand the browser to the
+  // configured Foundry server (Settings → Foundry URL) so the icons still load.
+  app.get('/foundry-icons/*', (req, res) => {
+    const rest = req.path.slice('/foundry-icons/'.length);
+    const base = (getSetting('foundry_url') ?? '').trim().replace(/\/+$/, '');
+    if (!base || !/^https?:\/\//i.test(base) || /(^|\/)(\.|%2e){2}(\/|$)/i.test(rest)) return res.sendStatus(404);
+    return res.redirect(302, `${base}/${rest}`);
+  });
   const ENV_SETTING_MAP: Record<string, string> = {
     HUE_BRIDGE_IP: 'hue_bridge_ip', HUE_USERNAME: 'hue_username',
     HA_URL: 'ha_url', HA_TOKEN: 'ha_token',

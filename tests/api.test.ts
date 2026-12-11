@@ -70,6 +70,23 @@ describe('Foundry configuration API', () => {
   });
 });
 
+describe('Foundry spell icons', () => {
+  it('sends missing icons to the configured Foundry server and 404s without one', async () => {
+    const agent = await loginAdmin();
+    await agent.put('/api/foundry/config').send({ url: '', dataPath: '' });
+    const none = await request.get('/foundry-icons/icons/magic/light/explosion-star-large-pink.webp').redirects(0);
+    expect(none.status).toBe(404);
+
+    await agent.put('/api/foundry/config').send({ url: 'http://foundry.local:30000/', dataPath: '' });
+    const hit = await request.get('/foundry-icons/icons/magic/light/explosion-star-large-pink.webp').redirects(0);
+    expect(hit.status).toBe(302);
+    expect(hit.headers.location).toBe('http://foundry.local:30000/icons/magic/light/explosion-star-large-pink.webp');
+
+    const traversal = await request.get('/foundry-icons/%2e%2e/%2e%2e/etc/passwd').redirects(0);
+    expect(traversal.status).toBe(404);
+  });
+});
+
 // ── Auth ──────────────────────────────────────────────────────────────────────
 describe('POST /api/auth/login', () => {
   it('returns 200 with user data on valid credentials', async () => {

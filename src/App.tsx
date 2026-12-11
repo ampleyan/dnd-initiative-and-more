@@ -19,6 +19,7 @@ import { MainContent } from './components/MainContent';
 import { PlayerView } from './components/PlayerView';
 import { ModalsContainer } from './components/ModalsContainer';
 import { ActionExecutionModal } from './components/ActionExecutionModal';
+import { ActionsPickerModal, type ActionsTab } from './components/ActionsPickerModal';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { OnboardingModal, hasCompletedOnboarding } from './components/OnboardingModal';
 import { AddEnemyModal } from './components/AddEnemyModal';
@@ -175,7 +176,7 @@ export default function App() {
   const pendingNotesRef = React.useRef(new Map<string, { notes: EncounterNotes; saving: boolean }>());
   const [sidebarView, setSidebarView] = React.useState<'details' | 'notes'>('details');
   const [isMobileRightPanelOpen, setIsMobileRightPanelOpen] = React.useState(false);
-  const [detailsFocus, setDetailsFocus] = React.useState<{ tab: 'attacks' | 'abilities' | 'spells'; nonce: number } | null>(null);
+  const [actionsPicker, setActionsPicker] = React.useState<{ combatantId: string; tab: ActionsTab } | null>(null);
 
   const [showLog, setShowLog] = React.useState(false);
   const [showLogToPlayers, setShowLogToPlayers] = React.useState(false);
@@ -215,7 +216,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (!isEncounterActive || isPlayerView) return;
       if (isInteractiveShortcutTarget(e.target)) return;
-      const anyModalOpen = isEditModalOpen || isStatusModalOpen || isQuickActionModalOpen || isMonsterEditModalOpen || isSaveEncounterModalOpen || isEncounterCreatorOpen || isInitiativeModalOpen || isCommandPaletteOpen || actionModal !== null || showSummary;
+      const anyModalOpen = isEditModalOpen || isStatusModalOpen || isQuickActionModalOpen || isMonsterEditModalOpen || isSaveEncounterModalOpen || isEncounterCreatorOpen || isInitiativeModalOpen || isCommandPaletteOpen || actionModal !== null || actionsPicker !== null || showSummary;
       if (anyModalOpen) return;
       const turnShortcut = getCombatTurnShortcut(e.key, e.shiftKey);
       if (turnShortcut === 'next' || e.key === 'ArrowRight') { e.preventDefault(); handleNextTurn(); }
@@ -240,7 +241,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isEncounterActive, isPlayerView, isEditModalOpen, isStatusModalOpen, isQuickActionModalOpen, isMonsterEditModalOpen, isSaveEncounterModalOpen, isEncounterCreatorOpen, isInitiativeModalOpen, isCommandPaletteOpen, actionModal, showSummary, handleNextTurn, handlePrevTurn, handleUndo, handleRedo, activeCombatant, selectedCombatantId, setQuickActionCombatantId, setQuickActionMode, setIsQuickActionModalOpen]);
+  }, [isEncounterActive, isPlayerView, isEditModalOpen, isStatusModalOpen, isQuickActionModalOpen, isMonsterEditModalOpen, isSaveEncounterModalOpen, isEncounterCreatorOpen, isInitiativeModalOpen, isCommandPaletteOpen, actionModal, actionsPicker, showSummary, handleNextTurn, handlePrevTurn, handleUndo, handleRedo, activeCombatant, selectedCombatantId, setQuickActionCombatantId, setQuickActionMode, setIsQuickActionModalOpen]);
 
   const [sounds, setSounds] = React.useState<import('./types').Sound[]>([]);
 
@@ -556,11 +557,9 @@ export default function App() {
       setSidebarView('details');
       setIsMobileRightPanelOpen(true);
     },
-    onOpenCombatantActions: (id: string, tab: 'attacks' | 'abilities' | 'spells') => {
+    onOpenCombatantActions: (id: string, tab: ActionsTab) => {
       setSelectedCombatantId(id);
-      setSidebarView('details');
-      setIsMobileRightPanelOpen(true);
-      setDetailsFocus(previous => ({ tab, nonce: (previous?.nonce ?? 0) + 1 }));
+      setActionsPicker({ combatantId: id, tab });
     },
     displayNames,
     addLogEntry,
@@ -1031,7 +1030,6 @@ export default function App() {
             }}
             isAdmin={user?.role === 'admin'}
             isMobileOpen={isMobileRightPanelOpen}
-            focusRequest={detailsFocus}
             onMobileClose={() => setIsMobileRightPanelOpen(false)}
           />
         </ErrorBoundary>
@@ -1077,6 +1075,17 @@ export default function App() {
       />
 
 
+{/* Attacks / spells / abilities picker; the cast window below opens on top of it */}
+      <ActionsPickerModal
+        isOpen={actionsPicker !== null}
+        onClose={() => setActionsPicker(null)}
+        combatant={combatants.find(c => c.id === actionsPicker?.combatantId) ?? null}
+        initialTab={actionsPicker?.tab ?? 'attacks'}
+        spellLibrary={spells}
+        combatLog={combatLog}
+        onUseAction={openActionModal}
+      />
+
 {/* Action Execution Modal */}
       <ActionExecutionModal
         isOpen={actionModal !== null}
@@ -1085,7 +1094,7 @@ export default function App() {
         action={actionModal?.action ?? null}
         combatants={combatants}
         spellData={actionModal?.action.category === 'spell' ? spells.find(s => s.name.toLowerCase() === actionModal.action.name.toLowerCase()) : undefined}
-        onApply={handleActionApply}
+        onApply={params => { handleActionApply(params); setActionsPicker(null); }}
         monsters={monsters}
         onPolymorph={(targetId, monster) => {
           const target = combatants.find(c => c.id === targetId);
