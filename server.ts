@@ -10,6 +10,7 @@ import { Server } from 'socket.io';
 
 import { initDatabase } from './db/init.ts';
 import { SESSION_MAX_AGE, SqliteSessionStore } from './db/sessionStore.ts';
+import { resolveSessionSecret } from './db/sessionSecret.ts';
 import { createMiddleware, isLocalNetwork, lanAuthBypassEnabled } from './routes/middleware.ts';
 import { createPreferencesRouter, createSettingsHelpers } from './routes/settings.ts';
 import { createSeedFunctions } from './routes/seed.ts';
@@ -61,9 +62,13 @@ async function startServer() {
 
   // Session middleware — shared with Socket.IO so socket handlers can read session data
   const sessionMiddleware = session({
-    secret: process.env.SESSION_SECRET ?? (process.env.NODE_ENV === 'production'
-      ? (() => { throw new Error('SESSION_SECRET env var is required in production'); })()
-      : 'dev-only-insecure-secret'),
+    secret: resolveSessionSecret({
+      envSecret: process.env.SESSION_SECRET,
+      nodeEnv: process.env.NODE_ENV,
+      dbPath: process.env.DB_PATH,
+      cwd: __dirname,
+      log: console.log,
+    }),
     store: dbAvailable ? new SqliteSessionStore(db) : undefined,
     resave: false,
     saveUninitialized: false,
