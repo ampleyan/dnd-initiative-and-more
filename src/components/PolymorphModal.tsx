@@ -110,9 +110,9 @@ export const PolymorphModal: React.FC<Props> = ({ combatant, monsters, onConfirm
                   <div className="grid grid-cols-6 gap-1">
                     {(['str','dex','con','int','wis','cha'] as const).map(stat => (
                       <div key={stat} className="text-center p-1.5 rounded-lg bg-surface-container-highest">
-                        <div className="text-[9px] text-outline uppercase font-bold">{stat}</div>
+                        <div className="text-[10px] text-outline uppercase font-bold">{stat}</div>
                         <div className="font-bold text-xs text-on-surface">{selected.stats[stat]}</div>
-                        <div className="text-[9px] text-violet-400">{mod(selected.stats[stat])}</div>
+                        <div className="text-[10px] text-violet-400">{mod(selected.stats[stat])}</div>
                       </div>
                     ))}
                   </div>

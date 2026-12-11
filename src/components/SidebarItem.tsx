@@ -36,7 +36,7 @@ export const SidebarItem: React.FC<SidebarItemProps> = ({
     "w-full flex items-center gap-4 px-4 py-3 rounded-lg transition-all group",
     collapsed ? "justify-center px-0" : "px-4",
     (isActive || active)
-      ? "bg-white/5 text-on-surface shadow-[0_0_20px_rgba(173,198,255,0.05)]"
+      ? "bg-white/5 text-on-surface"
       : "text-outline hover:bg-white/5 hover:text-on-surface"
   );
 

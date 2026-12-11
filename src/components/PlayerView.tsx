@@ -91,7 +91,7 @@ const DeathSavesView: React.FC<DeathSavesViewProps> = ({ ds, large }) => {
   const size = large ? 'w-3 h-3' : 'w-2.5 h-2.5';
   return (
     <div className={cn('flex items-center gap-2.5 mt-1.5', large && 'mt-2')}>
-      <span className={cn('font-black uppercase tracking-wider text-red-300', large ? 'text-[10px]' : 'text-[8px]')}>Death Save</span>
+      <span className={cn('font-black uppercase tracking-wider text-red-300', large ? 'text-[10px]' : 'text-[10px]')}>Death Save</span>
       <div className="flex items-center gap-0.5" title="Failures">
         {[0, 1, 2].map(i => (
           <span key={`f${i}`} className={cn('rounded-full border', size, i < ds.failures ? 'bg-error border-error' : 'border-error/40')} />
@@ -463,7 +463,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                 <div className="space-y-4">
                   {conditionGroups.map(group => (
                     <section key={group.label} className="space-y-2">
-                      <h4 className="text-[9px] font-black uppercase tracking-widest text-outline">{group.label}</h4>
+                      <h4 className="text-[10px] font-black uppercase tracking-widest text-outline">{group.label}</h4>
                       {group.entries.map(({ combatants: affectedCombatants, condition, rounds }) => {
                         const isBeneficial = BENEFICIAL_IDS.has(condition!.id);
                         return (
@@ -476,8 +476,8 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                             </summary>
                             <div className="mt-2 space-y-2">
                               <div className="flex flex-wrap gap-1">
-                                <span className="text-[9px] text-outline">Affected</span>
-                                {affectedCombatants.map(combatant => <span key={combatant.id} className="rounded bg-surface-container-highest px-1.5 py-0.5 text-[9px] text-on-surface">{getPlayerViewDisclosure(combatant, playerViewSettings).showName ? displayNames?.get(combatant.id) ?? combatant.name : 'Unknown creature'}
+                                <span className="text-[10px] text-outline">Affected</span>
+                                {affectedCombatants.map(combatant => <span key={combatant.id} className="rounded bg-surface-container-highest px-1.5 py-0.5 text-[10px] text-on-surface">{getPlayerViewDisclosure(combatant, playerViewSettings).showName ? displayNames?.get(combatant.id) ?? combatant.name : 'Unknown creature'}
                                   {combatant.conditionTimers?.[condition!.id] !== undefined && ` · ${formatConditionDuration(combatant.conditionTimers[condition!.id])}`}
                                 </span>)}
                               </div>
@@ -522,7 +522,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                   Next in Order
                 </h3>
                 <div className="flex flex-col items-center px-3 py-1.5 bg-surface-container-highest rounded-lg border border-primary/20 min-w-[48px]">
-                  <span className="font-headline text-[8px] text-primary/70 uppercase tracking-widest leading-none mb-0.5">Round</span>
+                  <span className="font-headline text-[10px] text-primary/70 uppercase tracking-widest leading-none mb-0.5">Round</span>
                   <span className="font-headline text-xl font-black text-primary leading-none tabular-nums">
                     {currentRound}
                   </span>
@@ -594,17 +594,17 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                   <div className="flex items-center gap-2">
                     <Users className="w-3.5 h-3.5 text-primary shrink-0" />
                     <div>
-                      <div className="text-[9px] text-on-surface-variant uppercase tracking-widest">Party</div>
+                      <div className="text-[10px] text-on-surface-variant uppercase tracking-widest">Party</div>
                       <div className="font-headline font-bold text-sm">{players.length}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <Skull className="w-3.5 h-3.5 text-error shrink-0" />
                     <div>
-                      <div className="text-[9px] text-on-surface-variant uppercase tracking-widest">Foes</div>
+                      <div className="text-[10px] text-on-surface-variant uppercase tracking-widest">Foes</div>
                       <div className="font-headline font-bold text-sm text-error">{enemies.length}</div>
                       {enemies.length > 0 && (
-                        <div className="text-[8px] text-on-surface-variant/60 leading-none mt-0.5">
+                        <div className="text-[10px] text-on-surface-variant/60 leading-none mt-0.5">
                           {aliveEnemies} conscious · {downEnemies} down
                         </div>
                       )}
@@ -779,14 +779,14 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
               <div className="shrink-0 text-right">
                 {activeCombatant.type === 'player' ? (
                   <>
-                    <p className="text-[9px] uppercase tracking-widest text-outline mb-0.5">HP</p>
+                    <p className="text-[10px] uppercase tracking-widest text-outline mb-0.5">HP</p>
                     <p className="font-headline font-bold text-sm leading-none" style={{ color: healthColor(activeCombatant) }}>
                       {activeCombatant.hp.current}<span className="text-outline/50 text-xs">/{activeCombatant.hp.max}</span>
                     </p>
                   </>
                 ) : (
                   <>
-                    <p className="text-[9px] uppercase tracking-widest text-outline mb-0.5">Status</p>
+                    <p className="text-[10px] uppercase tracking-widest text-outline mb-0.5">Status</p>
                     <p className="font-headline font-bold text-sm leading-none" style={{ color: healthColor(activeCombatant) }}>
                       {status(activeCombatant).label}
                     </p>
@@ -808,7 +808,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                   <AvatarImg src={spotlighted.avatar} name={spotlighted.name} className="w-10 h-10 rounded-lg text-sm" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-[9px] font-black uppercase tracking-widest text-amber-400/70 mb-0.5">{label ?? 'Spotlight'}</p>
+                  <p className="text-[10px] font-black uppercase tracking-widest text-amber-400/70 mb-0.5">{label ?? 'Spotlight'}</p>
                   <p className="font-headline font-bold text-sm text-on-surface truncate">{spotlighted.name}</p>
                 </div>
               </div>
@@ -903,14 +903,14 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                             {c.polymorphForm && (
                               <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-500/20 border border-violet-500/30 w-fit mt-1">
                                 <Wand2 className="w-3 h-3 text-violet-400 shrink-0" />
-                                <span className="text-[9px] font-bold text-violet-400 uppercase tracking-wider">Polymorphed · {c.polymorphForm.originalName}</span>
+                                <span className="text-[10px] font-bold text-violet-400 uppercase tracking-wider">Polymorphed · {c.polymorphForm.originalName}</span>
                               </div>
                             )}
                           </div>
                           <div className="flex items-center gap-3 shrink-0 text-right">
                             {!showOrderInName && (
                               <div>
-                                <div className="text-[9px] font-headline uppercase tracking-widest text-white/40">#</div>
+                                <div className="text-[10px] font-headline uppercase tracking-widest text-white/40">#</div>
                                 <div className="font-headline text-xl font-bold" style={{ color: accentColor }}>{queueIndex}</div>
                               </div>
                             )}
@@ -950,7 +950,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                           )}
                           {isPlayer && c.spellSlots && Object.keys(c.spellSlots).length > 0 && (
                             <div className="mt-1.5">
-                              <button onClick={() => toggleSlots(c.id)} className="flex items-center gap-1 text-[8px] font-black uppercase tracking-widest text-violet-400/60 hover:text-violet-400/90 transition-colors">
+                              <button onClick={() => toggleSlots(c.id)} className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-violet-400/60 hover:text-violet-400/90 transition-colors">
                                 <span>Spell Slots</span>
                                 {expandedSlots.has(c.id) ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />}
                               </button>
@@ -962,7 +962,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                                       const available = slot.total - slot.used;
                                       return (
                                         <div key={level} className="flex items-center gap-1">
-                                          <span className="text-[8px] font-black text-violet-400/70 tabular-nums w-2.5">{level}</span>
+                                          <span className="text-[10px] font-black text-violet-400/70 tabular-nums w-2.5">{level}</span>
                                           {Array.from({ length: slot.total }, (_, i) => (
                                             <span key={i} className={cn('w-2 h-2 rounded-full', i < available ? 'bg-violet-400' : 'bg-violet-400/15 border border-violet-400/30')} />
                                           ))}
@@ -980,8 +980,8 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                             if (disadvNames.length === 0) return null;
                             return (
                               <div className="mt-1 flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25">
-                                <span className="text-[9px] font-black text-amber-400 uppercase tracking-wide shrink-0">⚠ Disadv. attacks</span>
-                                <span className="text-[9px] text-amber-300/70 truncate">· {disadvNames.join(', ')}</span>
+                                <span className="text-[10px] font-black text-amber-400 uppercase tracking-wide shrink-0">⚠ Disadv. attacks</span>
+                                <span className="text-[10px] text-amber-300/70 truncate">· {disadvNames.join(', ')}</span>
                               </div>
                             );
                           })()}
@@ -1014,7 +1014,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                             return (
                               <span key={condId}
                                     className={cn(
-                                      'px-2 py-1 text-[9px] font-bold rounded-sm uppercase tracking-tighter text-center whitespace-nowrap',
+                                      'px-2 py-1 text-[10px] font-bold rounded-sm uppercase tracking-tighter text-center whitespace-nowrap',
                                       isBen ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400',
                                     )}>
                                 {condId}
@@ -1022,7 +1022,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                             );
                           })}
                           {c.tags.filter(t => c.customTagDescriptions?.[t]).map(tag => (
-                            <span key={tag} className="px-2 py-1 text-[9px] font-bold rounded-sm uppercase tracking-tighter text-center whitespace-nowrap bg-violet-500/15 text-violet-400">
+                            <span key={tag} className="px-2 py-1 text-[10px] font-bold rounded-sm uppercase tracking-tighter text-center whitespace-nowrap bg-violet-500/15 text-violet-400">
                               {tag}
                             </span>
                           ))}
@@ -1065,7 +1065,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                 >
                   <div className="absolute left-0 top-0 bottom-0 w-1"
                        style={{ backgroundColor: accentColor, opacity: 0.7 }} />
-                  <AvatarImg src={c.avatar} name={c.name} className={cn('rounded shrink-0', c.hp.current <= 0 && !isPlayer ? 'w-6 h-6 text-[8px]' : 'w-10 h-10 text-sm')} />
+                  <AvatarImg src={c.avatar} name={c.name} className={cn('rounded shrink-0', c.hp.current <= 0 && !isPlayer ? 'w-6 h-6 text-[10px]' : 'w-10 h-10 text-sm')} />
 
                   {c.hp.current <= 0 && !isPlayer ? (
                     /* Collapsed downed enemy strip */
@@ -1073,7 +1073,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                       <h4 className="font-headline text-xs text-on-surface-variant/60 truncate line-through">
                         {disclosure.showName ? displayNames?.get(c.id) ?? c.name : 'Unknown creature'}
                       </h4>
-                      <span className="text-[8px] font-black uppercase tracking-widest text-red-500/60 shrink-0 ml-2">Down</span>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-red-500/60 shrink-0 ml-2">Down</span>
                     </div>
                   ) : (
                     <>
@@ -1089,7 +1089,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                         {displayNames?.get(c.id) ?? c.name}
                       </h4>
                       {isPlayer && !!c.tempHp && (
-                        <span className="text-[9px] font-bold text-cyan-400 shrink-0">+{c.tempHp} THP</span>
+                        <span className="text-[10px] font-bold text-cyan-400 shrink-0">+{c.tempHp} THP</span>
                       )}
                     </div>
                     {isPlayer && c.hp.current > 0 && (
@@ -1102,7 +1102,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                     )}
                     {isPlayer && c.spellSlots && Object.keys(c.spellSlots).length > 0 && (
                       <div className="mt-1">
-                        <button onClick={() => toggleSlots(c.id)} className="flex items-center gap-0.5 text-[7px] font-black uppercase tracking-widest text-violet-400/50 hover:text-violet-400/80 transition-colors">
+                        <button onClick={() => toggleSlots(c.id)} className="flex items-center gap-0.5 text-[10px] font-black uppercase tracking-widest text-violet-400/50 hover:text-violet-400/80 transition-colors">
                           <span>Slots</span>
                           {expandedSlots.has(c.id) ? <ChevronUp className="w-2 h-2" /> : <ChevronDown className="w-2 h-2" />}
                         </button>
@@ -1114,7 +1114,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                                 const available = slot.total - slot.used;
                                 return (
                                   <div key={level} className="flex items-center gap-0.5">
-                                    <span className="text-[7px] font-black text-violet-400/60 tabular-nums w-2">{level}</span>
+                                    <span className="text-[10px] font-black text-violet-400/60 tabular-nums w-2">{level}</span>
                                     {Array.from({ length: slot.total }, (_, i) => (
                                       <span key={i} className={cn('w-1.5 h-1.5 rounded-full', i < available ? 'bg-violet-400' : 'bg-violet-400/15 border border-violet-400/25')} />
                                     ))}
@@ -1131,7 +1131,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                     {disclosure.showConditions && (c.polymorphForm || c.conditions.length > 0 || c.tags.some(t => c.customTagDescriptions?.[t]) || (isPlayer && c.concentratingOn)) && (
                       <div className="flex flex-wrap gap-1 mt-1">
                         {c.polymorphForm && (
-                          <span className="flex items-center gap-0.5 px-1.5 py-0.5 text-[8px] font-bold rounded uppercase tracking-tight bg-violet-500/20 border border-violet-500/30 text-violet-400">
+                          <span className="flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-bold rounded uppercase tracking-tight bg-violet-500/20 border border-violet-500/30 text-violet-400">
                             <Wand2 className="w-2.5 h-2.5 shrink-0" />Polymorphed
                           </span>
                         )}
@@ -1139,7 +1139,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                           const isBen = BENEFICIAL_IDS.has(condId);
                           return (
                             <span key={condId} className={cn(
-                              'px-1.5 py-0.5 text-[8px] font-bold rounded uppercase tracking-tight',
+                              'px-1.5 py-0.5 text-[10px] font-bold rounded uppercase tracking-tight',
                               isBen ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400',
                             )}>
                               {condId}
@@ -1147,12 +1147,12 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                           );
                         })}
                         {c.tags.filter(t => c.customTagDescriptions?.[t]).map(tag => (
-                          <span key={tag} className="px-1.5 py-0.5 text-[8px] font-bold rounded uppercase tracking-tight bg-violet-500/15 text-violet-400">
+                          <span key={tag} className="px-1.5 py-0.5 text-[10px] font-bold rounded uppercase tracking-tight bg-violet-500/15 text-violet-400">
                             {tag}
                           </span>
                         ))}
                         {isPlayer && c.concentratingOn && (
-                          <span className="flex items-center gap-1 px-1.5 py-0.5 text-[8px] font-bold rounded bg-violet-500/15 text-violet-300">
+                          <span className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold rounded bg-violet-500/15 text-violet-300">
                             <Sparkles className="w-2.5 h-2.5" />{c.concentratingOn}
                           </span>
                         )}
@@ -1185,26 +1185,26 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                         <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1.5">
                           {vuln.length > 0 && (
                             <div className="flex items-center gap-1">
-                              <span className="text-[9px] font-black text-rose-400 uppercase tracking-wider">Vuln</span>
-                              <div className="flex flex-wrap gap-0.5">{vuln.map(v => <span key={v} className="px-1.5 py-0.5 rounded-md text-[9px] font-bold text-rose-200 bg-rose-500/25 border border-rose-500/30 capitalize">{v}</span>)}</div>
+                              <span className="text-[10px] font-black text-rose-400 uppercase tracking-wider">Vuln</span>
+                              <div className="flex flex-wrap gap-0.5">{vuln.map(v => <span key={v} className="px-1.5 py-0.5 rounded-md text-[10px] font-bold text-rose-200 bg-rose-500/25 border border-rose-500/30 capitalize">{v}</span>)}</div>
                             </div>
                           )}
                           {res.length > 0 && (
                             <div className="flex items-center gap-1">
-                              <span className="text-[9px] font-black text-sky-400 uppercase tracking-wider">Resist</span>
-                              <div className="flex flex-wrap gap-0.5">{res.map(r => <span key={r} className="px-1.5 py-0.5 rounded-md text-[9px] font-bold text-sky-200 bg-sky-500/25 border border-sky-500/30 capitalize">{r}</span>)}</div>
+                              <span className="text-[10px] font-black text-sky-400 uppercase tracking-wider">Resist</span>
+                              <div className="flex flex-wrap gap-0.5">{res.map(r => <span key={r} className="px-1.5 py-0.5 rounded-md text-[10px] font-bold text-sky-200 bg-sky-500/25 border border-sky-500/30 capitalize">{r}</span>)}</div>
                             </div>
                           )}
                           {dimm.length > 0 && (
                             <div className="flex items-center gap-1">
-                              <span className="text-[9px] font-black text-purple-400 uppercase tracking-wider">Immune</span>
-                              <div className="flex flex-wrap gap-0.5">{dimm.map(i => <span key={i} className="px-1.5 py-0.5 rounded-md text-[9px] font-bold text-purple-200 bg-purple-500/25 border border-purple-500/30 capitalize">{i}</span>)}</div>
+                              <span className="text-[10px] font-black text-purple-400 uppercase tracking-wider">Immune</span>
+                              <div className="flex flex-wrap gap-0.5">{dimm.map(i => <span key={i} className="px-1.5 py-0.5 rounded-md text-[10px] font-bold text-purple-200 bg-purple-500/25 border border-purple-500/30 capitalize">{i}</span>)}</div>
                             </div>
                           )}
                           {cimm.length > 0 && (
                             <div className="flex items-center gap-1">
-                              <span className="text-[9px] font-black text-amber-400 uppercase tracking-wider">Cond. Immune</span>
-                              <div className="flex flex-wrap gap-0.5">{cimm.map(i => <span key={i} className="px-1.5 py-0.5 rounded-md text-[9px] font-bold text-amber-200 bg-amber-500/25 border border-amber-500/30 capitalize">{i}</span>)}</div>
+                              <span className="text-[10px] font-black text-amber-400 uppercase tracking-wider">Cond. Immune</span>
+                              <div className="flex flex-wrap gap-0.5">{cimm.map(i => <span key={i} className="px-1.5 py-0.5 rounded-md text-[10px] font-bold text-amber-200 bg-amber-500/25 border border-amber-500/30 capitalize">{i}</span>)}</div>
                             </div>
                           )}
                         </div>
@@ -1215,7 +1215,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
                   <div className="flex items-center gap-3 shrink-0 border-l border-white/10 pl-3">
                     {!showOrderInName && (
                       <div className="text-center">
-                        <div className="text-[9px] font-headline text-white/40">#</div>
+                        <div className="text-[10px] font-headline text-white/40">#</div>
                         <div className="font-headline font-bold text-sm" style={{ color: accentColor }}>{queueIndex}</div>
                       </div>
                     )}

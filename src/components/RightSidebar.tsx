@@ -12,7 +12,7 @@ import { FoundryJournalPicker } from './FoundryJournalPicker';
 import { cn, clean5eTags } from '../lib/utils';
 import { getSpellIcon } from '../lib/spellIcons';
 import { Combatant, MonsterAction, Spell, EncounterNotes } from '../types';
-import { getSpellSaveDc } from '../lib/combatantUtils';
+import { getSpellSaveDc, hpTone } from '../lib/combatantUtils';
 import { CR_TABLE } from '../constants/crTable';
 import { AvatarImg } from './AvatarImg';
 import { CONDITIONS } from '../constants';
@@ -55,7 +55,7 @@ const SPELL_TYPE_STYLE: Record<SpellType, { label: string; cls: string; title: s
   save:    { label: 'SAV',  cls: 'bg-amber-500/20 text-amber-400',  title: 'Targets must make a saving throw' },
   heal:    { label: 'HEL',  cls: 'bg-emerald-500/20 text-emerald-400', title: 'Restores hit points' },
   buff:    { label: 'BUFF', cls: 'bg-sky-500/20 text-sky-400',      title: 'Buffs / support effect' },
-  utility: { label: 'UTIL', cls: 'bg-white/5 text-outline/50',      title: 'Utility / other' },
+  utility: { label: 'UTIL', cls: 'bg-white/5 text-on-surface-variant',      title: 'Utility / other' },
 };
 
 const SPELL_TARGET_STYLE: Record<SpellTarget, { label: string; cls: string; title: string } | null> = {
@@ -112,17 +112,17 @@ function ActionRow({
           {actionStats && (actionStats.hit || actionStats.damage || actionStats.dc) && (
             <div className="flex items-center gap-0.5 shrink-0">
               {actionStats.hit && (
-                <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-400 leading-none" title="Attack bonus">
+                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-400 leading-none" title="Attack bonus">
                   {actionStats.hit}
                 </span>
               )}
               {actionStats.damage && (
-                <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 leading-none" title="Damage">
+                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 leading-none" title="Damage">
                   {actionStats.damage}
                 </span>
               )}
               {actionStats.dc && (
-                <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-400 leading-none" title="Save DC">
+                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-400 leading-none" title="Save DC">
                   {actionStats.dc}
                 </span>
               )}
@@ -134,7 +134,7 @@ function ActionRow({
             <div className="flex items-center gap-0.5 shrink-0">
               {spellData && (
                   <span
-                    className="text-[9px] font-black px-1.5 py-0.5 rounded bg-white/5 text-outline/50 leading-none"
+                    className="text-[10px] font-black px-1.5 py-0.5 rounded bg-white/5 text-on-surface-variant leading-none"
                     title={spellData.level === 0 ? 'Cantrip' : `Level ${spellData.level} spell slot`}
                   >
                     {spellData.level === 0 ? '∞' : spellData.level}
@@ -142,7 +142,7 @@ function ActionRow({
                 )}
                 {meta.isConcentration && (
                   <span
-                    className="text-[9px] font-black px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-400 leading-none"
+                    className="text-[10px] font-black px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-400 leading-none"
                     title="Requires concentration"
                   >
                     C
@@ -150,7 +150,7 @@ function ActionRow({
                 )}
                 {typeStyle && meta.type !== 'utility' && (
                   <span
-                    className={cn('text-[9px] font-black px-1.5 py-0.5 rounded leading-none', typeStyle.cls)}
+                    className={cn('text-[10px] font-black px-1.5 py-0.5 rounded leading-none', typeStyle.cls)}
                     title={typeStyle.title}
                   >
                     {typeStyle.label}
@@ -158,7 +158,7 @@ function ActionRow({
                 )}
                 {targetStyle && (
                   <span
-                    className={cn('text-[9px] font-black px-1.5 py-0.5 rounded leading-none', targetStyle.cls)}
+                    className={cn('text-[10px] font-black px-1.5 py-0.5 rounded leading-none', targetStyle.cls)}
                     title={targetStyle.title}
                   >
                     {targetStyle.label}
@@ -169,13 +169,13 @@ function ActionRow({
 
           {hasContent ? (
             open
-              ? <ChevronDown  className="w-3 h-3 text-outline/40 shrink-0" />
-              : <ChevronRight className="w-3 h-3 text-outline/40 shrink-0" />
+              ? <ChevronDown  className="w-3 h-3 text-on-surface-variant shrink-0" />
+              : <ChevronRight className="w-3 h-3 text-on-surface-variant shrink-0" />
           ) : null}
         </button>
         <button
           onClick={onUse}
-          className={cn('text-[9px] font-bold shrink-0 px-1.5 py-0.5 rounded transition-colors',
+          className={cn('text-[10px] font-bold shrink-0 px-1.5 py-0.5 rounded transition-colors',
             category === 'spell'   ? 'text-violet-400 hover:bg-violet-400/10' :
             category === 'ability' ? 'text-amber-400 hover:bg-amber-400/10'  :
                                      'text-rose-400 hover:bg-rose-400/10'
@@ -189,17 +189,17 @@ function ActionRow({
           {spellData && (
             <>
               <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                <span className="text-[10px] font-black text-outline/60 uppercase tracking-wide">
+                <span className="text-[10px] font-black text-on-surface-variant uppercase tracking-wide">
                   {spellData.level === 0 ? 'Cantrip' : `Level ${spellData.level}`} · {spellData.school}
                 </span>
                 {meta?.isConcentration && (
-                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-400">◎ Concentration</span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-400">Concentration</span>
                 )}
                 {typeStyle && meta?.type !== 'utility' && (
-                  <span className={cn('text-[9px] font-bold px-1.5 py-0.5 rounded-full', typeStyle.cls)}>{typeStyle.title}</span>
+                  <span className={cn('text-[10px] font-bold px-1.5 py-0.5 rounded-full', typeStyle.cls)}>{typeStyle.title}</span>
                 )}
                 {targetStyle && (
-                  <span className={cn('text-[9px] font-bold px-1.5 py-0.5 rounded-full', targetStyle.cls)}>{targetStyle.title}</span>
+                  <span className={cn('text-[10px] font-bold px-1.5 py-0.5 rounded-full', targetStyle.cls)}>{targetStyle.title}</span>
                 )}
               </div>
               <div className="grid grid-cols-2 gap-x-2 gap-y-1">
@@ -210,7 +210,7 @@ function ActionRow({
                   { label: 'Components', value: spellData.components },
                 ].map(({ label, value }) => value ? (
                   <div key={label}>
-                    <p className="text-[9px] text-outline uppercase tracking-widest">{label}</p>
+                    <p className="text-[10px] text-outline uppercase tracking-widest">{label}</p>
                     <p className="text-[11px] text-on-surface-variant leading-tight truncate">{value}</p>
                   </div>
                 ) : null)}
@@ -221,7 +221,7 @@ function ActionRow({
               />
               {spellData.higherLevels && (
                 <div className="pt-1 border-t border-white/5">
-                  <p className="text-[9px] font-bold text-outline uppercase tracking-widest mb-0.5">At Higher Levels</p>
+                  <p className="text-[10px] font-bold text-outline uppercase tracking-widest mb-0.5">At Higher Levels</p>
                   <p className="text-[11px] text-outline/70 leading-relaxed">{clean5eTags(spellData.higherLevels)}</p>
                 </div>
               )}
@@ -419,7 +419,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             className={`flex-1 min-h-11 py-1.5 text-xs font-bold transition-colors ${
               sidebarView === 'details'
                 ? 'text-on-surface border-b-2 border-primary'
-                : 'text-outline/60 hover:text-on-surface'
+                : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
             Details
@@ -429,7 +429,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             className={`flex-1 min-h-11 py-1.5 text-xs font-bold transition-colors relative ${
               sidebarView === 'notes'
                 ? 'text-on-surface border-b-2 border-primary'
-                : 'text-outline/60 hover:text-on-surface'
+                : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
             Notes
@@ -443,11 +443,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   {!notesLoaded && <p role="status" className="text-xs text-outline">Loading encounter notes…</p>}
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-[9px] font-black uppercase tracking-widest text-outline">General</span>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-outline">General</span>
                       <button
                         onClick={() => setShowJournalPicker(true)}
                         title="Import from Foundry journal"
-                        className="flex items-center gap-1 text-[9px] text-outline/50 hover:text-amber-400 transition-colors"
+                        className="flex items-center gap-1 text-[10px] text-on-surface-variant hover:text-amber-400 transition-colors"
                       >
                         <BookOpen className="w-3 h-3" />
                         Foundry
@@ -463,7 +463,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   </div>
 
                   <div>
-                    <span className="text-[9px] font-black uppercase tracking-widest text-outline block mb-2">Rounds</span>
+                    <span className="text-[10px] font-black uppercase tracking-widest text-outline block mb-2">Rounds</span>
                     <div className="space-y-2">
                       {encounterNotes.rounds
                         .slice()
@@ -519,7 +519,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                                 const updated = encounterNotes.rounds.filter(r => r.round !== rn.round);
                                 onUpdateNotes({ ...encounterNotes, rounds: updated });
                               }}
-                              className="text-outline/40 hover:text-error transition-colors mt-1 shrink-0"
+                              className="text-on-surface-variant hover:text-error transition-colors mt-1 shrink-0"
                               title="Remove round"
                             >
                               ×
@@ -537,7 +537,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           rounds: [...encounterNotes.rounds, { round: maxRound + 1, text: '' }],
                         });
                       }}
-                      className="mt-2 w-full py-1 text-xs text-outline/60 hover:text-on-surface border border-dashed border-outline/20 hover:border-outline/40 rounded-lg transition-colors"
+                      className="mt-2 w-full py-1 text-xs text-on-surface-variant hover:text-on-surface border border-dashed border-outline/20 hover:border-outline/40 rounded-lg transition-colors"
                     >
                       + Add round
                     </button>
@@ -578,7 +578,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     {/* HP */}
                     <div>
                       <div className="flex justify-between items-baseline mb-0.5">
-                        <span className="text-[9px] font-bold text-outline uppercase tracking-wider">HP</span>
+                        <span className="text-[10px] font-bold text-outline uppercase tracking-wider">HP</span>
                         <span className="text-[11px] font-bold tabular-nums flex items-baseline gap-0.5">
                           {editingHp ? (
                             <input
@@ -606,7 +606,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                               {displayedCombatant.hp.current}
                             </button>
                           )}
-                          <span className="text-outline/50">/{displayedCombatant.hp.max}</span>
+                          <span className="text-on-surface-variant">/{displayedCombatant.hp.max}</span>
                           {(displayedCombatant.tempHp ?? 0) > 0 && (
                             <span className="text-sky-400 ml-0.5">+{displayedCombatant.tempHp}</span>
                           )}
@@ -614,9 +614,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       </div>
                       <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
                         <div
-                          className={cn('h-full rounded-full transition-all duration-500',
-                            displayedCombatant.hp.current / displayedCombatant.hp.max < 0.3 ? 'bg-error' : 'bg-primary'
-                          )}
+                          className={cn('h-full rounded-full transition-all duration-500', {
+                            healthy: 'bg-emerald-400', wounded: 'bg-amber-400', critical: 'bg-red-400', down: 'bg-red-400',
+                          }[hpTone(displayedCombatant)])}
                           style={{ width: `${Math.max(0, Math.min(100, (displayedCombatant.hp.current / displayedCombatant.hp.max) * 100))}%` }}
                         />
                       </div>
@@ -624,13 +624,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     {/* AC + Speed */}
                     <div className="flex gap-1.5">
                       <div className="flex items-center gap-1 bg-white/5 rounded-md px-2 py-1 flex-1">
-                        <Shield className="w-2.5 h-2.5 text-outline/50 shrink-0" />
+                        <Shield className="w-2.5 h-2.5 text-on-surface-variant shrink-0" />
                         <span className="text-[11px] font-bold">{displayedCombatant.ac}</span>
-                        <span className="text-[8px] text-outline/40 ml-0.5">AC</span>
+                        <span className="text-[10px] text-on-surface-variant ml-0.5">AC</span>
                       </div>
                       {displayedCombatant.speed && (
                         <div className="flex items-center gap-1 bg-white/5 rounded-md px-2 py-1 flex-1 min-w-0">
-                          <span className="text-[8px] text-outline/40 shrink-0">SPD</span>
+                          <span className="text-[10px] text-on-surface-variant shrink-0">SPD</span>
                           <span className="text-[10px] font-bold truncate">{displayedCombatant.speed}</span>
                         </div>
                       )}
@@ -643,7 +643,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   .filter(([, slot]) => !!slot && slot.total > 0)
                   .map(([level, slot]) => slot ? (
                     <div key={level} className="mb-1.5 flex items-center gap-1.5 rounded-lg border border-violet-400/25 bg-violet-400/10 px-2 py-1" role="group" aria-label={`Level ${level} spell slots`}>
-                      <span className="text-[9px] font-black text-violet-300 shrink-0">Lvl {level}</span>
+                      <span className="text-[10px] font-black text-violet-300 shrink-0">Lvl {level}</span>
                       <div className="flex flex-wrap gap-0.5">
                         {Array.from({ length: slot.total }, (_, i) => {
                           const available = i < slot.total - slot.used;
@@ -662,7 +662,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           );
                         })}
                       </div>
-                      <span className="ml-auto text-[9px] font-bold text-violet-200/70">{slot.total - slot.used}/{slot.total}</span>
+                      <span className="ml-auto text-[10px] font-bold text-violet-200/70">{slot.total - slot.used}/{slot.total}</span>
                     </div>
                   ) : null)}
 
@@ -675,7 +675,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   if (!vuln.length && !res.length && !dimm.length && !cimm.length) {
                      return (
                        <div className="mb-2 px-2.5 py-1.5 rounded-lg border border-white/5 bg-white/2 flex items-center gap-1.5">
-                         <span className="text-[9px] text-outline/30 uppercase tracking-widest font-semibold">No damage traits</span>
+                         <span className="text-[10px] text-on-surface-variant uppercase tracking-widest font-semibold">No damage traits</span>
                        </div>
                      );
                    }
@@ -683,7 +683,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     <div className="mb-2 rounded-xl overflow-hidden border border-white/8 divide-y divide-white/5">
                       {vuln.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 px-2.5 py-2 bg-rose-500/10">
-                          <span className="text-[9px] font-black uppercase tracking-widest text-rose-400 shrink-0">V</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-rose-400 shrink-0">V</span>
                           <div className="flex flex-wrap gap-1">
                             {vuln.map(v => <span key={v} className="px-2 py-0.5 rounded-md text-[11px] font-bold text-rose-200 bg-rose-500/25 capitalize">{v}</span>)}
                           </div>
@@ -691,7 +691,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       )}
                       {res.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 px-2.5 py-2 bg-sky-500/10">
-                          <span className="text-[9px] font-black uppercase tracking-widest text-sky-400 shrink-0">R</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-sky-400 shrink-0">R</span>
                           <div className="flex flex-wrap gap-1">
                             {res.map(r => <span key={r} className="px-2 py-0.5 rounded-md text-[11px] font-bold text-sky-200 bg-sky-500/25 capitalize">{r}</span>)}
                           </div>
@@ -699,7 +699,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       )}
                       {dimm.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 px-2.5 py-2 bg-purple-500/10">
-                          <span className="text-[9px] font-black uppercase tracking-widest text-purple-400 shrink-0">I</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-purple-400 shrink-0">I</span>
                           <div className="flex flex-wrap gap-1">
                             {dimm.map(i => <span key={i} className="px-2 py-0.5 rounded-md text-[11px] font-bold text-purple-200 bg-purple-500/25 capitalize">{i}</span>)}
                           </div>
@@ -707,7 +707,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       )}
                       {cimm.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 px-2.5 py-2 bg-amber-500/10">
-                          <span className="text-[9px] font-black uppercase tracking-widest text-amber-400 shrink-0">C</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-amber-400 shrink-0">C</span>
                           <div className="flex flex-wrap gap-1">
                             {cimm.map(i => <span key={i} className="px-2 py-0.5 rounded-md text-[11px] font-bold text-amber-200 bg-amber-500/25 capitalize">{i}</span>)}
                           </div>
@@ -725,9 +725,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       const mod = Number.isFinite(val) ? Math.floor((val - 10) / 2) : null;
                       return (
                         <div key={stat} className="text-center py-1 bg-surface-container-low">
-                          <p className="text-[7px] font-bold text-outline/40 uppercase tracking-wide">{stat}</p>
+                          <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wide">{stat}</p>
                           <p className="text-[11px] font-bold text-on-surface leading-tight">{val ?? "—"}</p>
-                          <p className="text-[9px] text-outline/60">{mod === null ? '' : mod >= 0 ? `+${mod}` : mod}</p>
+                          <p className="text-[10px] text-on-surface-variant">{mod === null ? '' : mod >= 0 ? `+${mod}` : mod}</p>
                         </div>
                       );
                     })}
@@ -777,7 +777,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     <div className="mb-2 space-y-1">
                       {/* CR row */}
                       <div className="flex items-center gap-1.5 bg-white/3 rounded-lg border border-white/5 px-2 py-1">
-                        <span className="text-[7px] font-bold text-outline/40 uppercase tracking-wide shrink-0">CR</span>
+                        <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wide shrink-0">CR</span>
                         <select
                           value={crKey ?? ''}
                           onChange={e => handleCrChange(e.target.value)}
@@ -790,7 +790,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           ))}
                         </select>
                         {crStats && (
-                          <span className="text-[9px] text-outline/30 shrink-0">{crStats.xp.toLocaleString()} XP</span>
+                          <span className="text-[10px] text-on-surface-variant shrink-0">{crStats.xp.toLocaleString()} XP</span>
                         )}
                       </div>
                       {/* Derived stats */}
@@ -799,7 +799,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           style={{ gridTemplateColumns: `repeat(${Math.min(derivedItems.length, 5)}, 1fr)` }}>
                           {derivedItems.map(({ label, value }) => (
                             <div key={label} className="text-center py-1 bg-surface-container-low">
-                              <p className="text-[7px] font-bold text-outline/40 uppercase tracking-wide leading-tight">{label}</p>
+                              <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wide leading-tight">{label}</p>
                               <p className="text-[11px] font-bold text-violet-300 leading-tight">{value}</p>
                             </div>
                           ))}
@@ -815,7 +815,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     {displayedCombatant.conditions.map(cId => {
                       const condition = CONDITIONS.find(c => c.id === cId);
                       return condition ? (
-                        <span key={cId} className={cn('px-1.5 py-0.5 rounded-full text-[9px] font-bold text-white', condition.color)}>
+                        <span key={cId} className={cn('px-1.5 py-0.5 rounded-full text-[10px] font-bold text-white', condition.color)}>
                           {condition.name}
                         </span>
                       ) : null;
@@ -827,14 +827,14 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 {/* Class Features */}
                 {Object.keys(displayedCombatant.featureUses ?? {}).length > 0 && (
                   <div className="mb-1.5 px-0 py-1 border-t border-outline-variant/10">
-                    <span className="text-[9px] font-black uppercase tracking-widest text-outline block mb-1">Class Features</span>
+                    <span className="text-[10px] font-black uppercase tracking-widest text-outline block mb-1">Class Features</span>
                     <div className="space-y-1">
                       {Object.entries(displayedCombatant.featureUses ?? {}).map(([featureId, feat]) => {
                         if (!feat) return null;
                         const remaining = feat.total - feat.used;
                         return (
                           <div key={featureId} className="flex items-center gap-1.5">
-                            <span className="text-[9px] text-outline/60 truncate flex-1 min-w-0" title={feat.name}>{feat.name}</span>
+                            <span className="text-[10px] text-on-surface-variant truncate flex-1 min-w-0" title={feat.name}>{feat.name}</span>
                             <div className="flex gap-0.5 flex-wrap shrink-0">
                               {Array.from({ length: feat.total }).map((_, i) => (
                                 <button
@@ -849,7 +849,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                                 />
                               ))}
                             </div>
-                            <span className="text-[9px] text-outline/40 shrink-0">{remaining}/{feat.total}</span>
+                            <span className="text-[10px] text-on-surface-variant shrink-0">{remaining}/{feat.total}</span>
                           </div>
                         );
                       })}
@@ -891,7 +891,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           : "bg-white/5 border-white/10 hover:bg-emerald-500/10 hover:border-emerald-500/30"
                       )}
                     >
-                      <Shield className={cn("w-3.5 h-3.5", displayedCombatant.isFriendly ? "text-emerald-400" : "text-outline/50")} />
+                      <Shield className={cn("w-3.5 h-3.5", displayedCombatant.isFriendly ? "text-emerald-400" : "text-on-surface-variant")} />
                     </button>
                   )}
                 </div>
@@ -932,10 +932,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                         <button
                           onClick={() => setSpellGrouped(v => !v)}
                           className={cn(
-                            'shrink-0 text-[9px] font-black px-2 py-1.5 rounded border transition-colors',
+                            'shrink-0 text-[10px] font-black px-2 py-1.5 rounded border transition-colors',
                             spellGrouped
                               ? 'border-primary/50 bg-primary/15 text-primary'
-                              : 'border-outline/20 text-outline/50 hover:border-outline/40'
+                              : 'border-outline/20 text-on-surface-variant hover:border-outline/40'
                           )}
                           title={spellGrouped ? 'Grouped by level — click to flatten' : 'Flat list — click to group by level'}
                         >
@@ -963,7 +963,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     {actionTab === 'spells' ? (
                       <>
                         {spellChipFiltered.length === 0 ? (
-                          <p className="text-[10px] text-outline/50 italic text-center py-4">
+                          <p className="text-[10px] text-on-surface-variant italic text-center py-4">
                             {search ? 'No matches' : 'None'}
                           </p>
                         ) : spellGrouped ? (
@@ -983,8 +983,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                                   className="w-full flex items-center gap-1.5 py-1 mb-0.5 group"
                                 >
                                   <span className={cn(
-                                    'text-[8px] font-black uppercase tracking-widest',
-                                    lvl === 0 ? 'text-sky-400/70' : lvl === 'unknown' ? 'text-outline/40' : 'text-violet-400/70'
+                                    'text-[10px] font-black uppercase tracking-widest',
+                                    lvl === 0 ? 'text-sky-400/70' : lvl === 'unknown' ? 'text-on-surface-variant' : 'text-violet-400/70'
                                   )}>
                                     {levelLabel}
                                   </span>
@@ -998,9 +998,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                                       ))}
                                     </div>
                                   )}
-                                  {lvl === 0 && <span className="text-[8px] text-sky-400/50">∞</span>}
-                                  <span className="text-[8px] text-outline/30 ml-0.5">({entries.length})</span>
-                                  <span className="ml-auto text-outline/30 text-[8px] group-hover:text-outline/60 transition-colors">
+                                  {lvl === 0 && <span className="text-[10px] text-sky-400/50">∞</span>}
+                                  <span className="text-[10px] text-on-surface-variant ml-0.5">({entries.length})</span>
+                                  <span className="ml-auto text-on-surface-variant text-[10px] group-hover:text-outline/60 transition-colors">
                                     {isCollapsed ? '▶' : '▼'}
                                   </span>
                                 </button>
@@ -1035,7 +1035,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     ) : (
                       <>
                         {filtered.length === 0 ? (
-                          <p className="text-[10px] text-outline/50 italic text-center py-4">
+                          <p className="text-[10px] text-on-surface-variant italic text-center py-4">
                             {search ? 'No matches' : 'None'}
                           </p>
                         ) : (

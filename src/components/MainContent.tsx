@@ -765,7 +765,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                           className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-surface-container transition-colors text-left ${showLogToPlayers ? 'text-primary' : 'text-on-surface'}`}
                         >
                           <div className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${showLogToPlayers ? 'bg-primary border-primary' : 'border-outline/50'}`}>
-                            {showLogToPlayers && <span className="text-[8px] font-black text-on-primary leading-none">✓</span>}
+                            {showLogToPlayers && <span className="text-[10px] font-black text-on-primary leading-none">✓</span>}
                           </div>
                           Log to Players
                         </button>}
@@ -952,7 +952,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                               key={preset}
                               type="button"
                               onClick={() => onUpdateEncounter(currentEncounterId, { playerViewSettings: applyPreset(preset, currentEncounter?.playerViewSettings?.spotlight) })}
-                              className="py-1 text-[9px] font-bold uppercase tracking-wide rounded border border-outline/15 bg-surface-container hover:bg-primary/10 hover:border-primary/30 hover:text-primary text-outline transition-all"
+                              className="py-1 text-[10px] font-bold uppercase tracking-wide rounded border border-outline/15 bg-surface-container hover:bg-primary/10 hover:border-primary/30 hover:text-primary text-outline transition-all"
                             >
                               {preset}
                             </button>
@@ -1043,7 +1043,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                               }}
                             />
                             <span className={hasValue ? 'text-on-surface' : 'text-outline'}>{label}</span>
-                            {!hasValue && <span className="text-[9px] text-outline/50 ml-auto">not set</span>}
+                            {!hasValue && <span className="text-[10px] text-outline/50 ml-auto">not set</span>}
                           </label>
                         );
                       })}

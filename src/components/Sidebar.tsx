@@ -106,8 +106,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {collapsed ? APP_SHORT_NAME : APP_NAME}
           </h1>
           {!collapsed && <p className="text-[10px] uppercase tracking-[0.2em] text-outline font-bold opacity-60">Dungeon Master Mode</p>}
-          {collapsed && <p className="text-[9px] text-outline/40 font-mono mt-0.5">v{version}</p>}
-          {!collapsed && <p className="text-[9px] text-outline/40 font-mono mt-0.5">v{version}</p>}
+          {collapsed && <p className="text-[10px] text-outline/40 font-mono mt-0.5">v{version}</p>}
+          {!collapsed && <p className="text-[10px] text-outline/40 font-mono mt-0.5">v{version}</p>}
         </div>
         
         <nav aria-label="Primary navigation" className="flex flex-col w-full gap-1">
@@ -162,14 +162,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
             >
               <div className="flex items-center gap-4 min-w-0">
-                <Swords className="w-5 h-5 shrink-0 text-violet-400" />
+                <Swords className="w-5 h-5 shrink-0" />
                 {!collapsed && (
                   <span className="font-medium text-sm flex-1 truncate">Encounters</span>
                 )}
                 {!collapsed && isEncounterActive && encounterName && (
                   <span className="flex items-center gap-1 min-w-0">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
-                    <span className="text-[9px] text-amber-400 font-bold truncate max-w-[80px]">{encounterName}</span>
+                    <span className="text-[10px] text-amber-400 font-bold truncate max-w-[80px]">{encounterName}</span>
                   </span>
                 )}
               </div>
@@ -199,7 +199,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               icon={BookOpen}
               label="Library"
               collapsed={collapsed}
-              iconColor="text-red-400"
               to="/monsters"
             />
           </div>
@@ -209,7 +208,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               icon={Music}
               label="Soundboard"
               collapsed={collapsed}
-              iconColor="text-pink-400"
               to="/soundboard"
             />
           )}
@@ -218,14 +216,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <>
               <div className={cn("border-t border-white/10 mt-2 mb-3", collapsed ? "mx-2" : "mx-0")} />
               {!collapsed && (
-                <p className="text-[9px] uppercase tracking-[0.15em] font-bold text-outline/40 px-4 pb-1">Tools</p>
+                <p className="text-[10px] uppercase tracking-[0.15em] font-bold text-outline/40 px-4 pb-1">Tools</p>
               )}
               <div data-onboarding="nav-import">
                 <SidebarItem
                   icon={UploadCloud}
                   label="Import"
                   collapsed={collapsed}
-                  iconColor="text-sky-400"
                   to="/import"
                 />
               </div>
@@ -238,7 +235,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 icon={Settings}
                 label="Settings"
                 collapsed={collapsed}
-                iconColor="text-amber-400"
                 to="/settings"
               />
             </div>
@@ -256,10 +252,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               return () => document.removeEventListener('mousedown', handler);
             }, []);
             const items = [
-              ...(showCombatLog ? [{ icon: ScrollText, label: 'Combat Log', color: 'text-slate-400', action: onToggleLog, active: showLog }] : []),
-              { icon: BarChart2,   label: 'Session Stats', color: 'text-emerald-400', action: onShowSessionStats, active: false },
-              { icon: HelpCircle,  label: 'Help',          color: 'text-sky-400',     action: onShowHelp,         active: false },
-              { icon: Sparkles,    label: "What's New",    color: 'text-amber-300',   action: onShowWhatsNew,     active: false },
+              ...(showCombatLog ? [{ icon: ScrollText, label: 'Combat Log', color: 'text-on-surface-variant', action: onToggleLog, active: showLog }] : []),
+              { icon: BarChart2,   label: 'Session Stats', color: 'text-on-surface-variant', action: onShowSessionStats, active: false },
+              { icon: HelpCircle,  label: 'Help',          color: 'text-on-surface-variant',     action: onShowHelp,         active: false },
+              { icon: Sparkles,    label: "What's New",    color: 'text-on-surface-variant',   action: onShowWhatsNew,     active: false },
             ];
             return (
               <div ref={ref} className="relative">
@@ -387,7 +383,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               collapsed ? "justify-center p-2.5 w-12" : "w-full px-4 py-2.5"
             )}
           >
-            <HelpCircle className="w-5 h-5 shrink-0 text-sky-400" />
+            <HelpCircle className="w-5 h-5 shrink-0" />
             {!collapsed && <span className="font-medium text-sm">Take a tour</span>}
           </button>
         )}

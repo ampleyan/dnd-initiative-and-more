@@ -39,6 +39,22 @@
   h1, h2, h3, h4, h5, h6 {
     @apply font-headline;
   }
+
+  /* One visible focus ring for keyboard users everywhere; utilities can still override. */
+  :where(a, button, summary, select, input, textarea, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* Dim-room tables and motion-sensitive players: stop pulses, pings and long transitions. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @layer components {

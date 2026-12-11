@@ -112,7 +112,7 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                     value={conditionTimers[condition.id] ?? ''}
                     onChange={e => setConditionTimers(prev => ({ ...prev, [condition.id]: e.target.value }))}
                     onClick={e => e.stopPropagation()}
-                    className="w-10 text-center text-[9px] bg-surface-container border border-outline-variant/20 rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-primary ml-auto"
+                    className="w-10 text-center text-[10px] bg-surface-container border border-outline-variant/20 rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-primary ml-auto"
                     title="Rounds until expiry (blank = permanent)"
                   />
                 )}
@@ -132,7 +132,7 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                   <div className="flex items-center gap-2 px-3 py-2">
                     <span className="text-[10px] font-bold text-on-surface flex-1">{tag}</span>
                     {desc && !isExpanded && (
-                      <span className="text-[9px] text-outline/60 truncate max-w-[120px]">{desc}</span>
+                      <span className="text-[10px] text-outline/60 truncate max-w-[120px]">{desc}</span>
                     )}
                     <button
                       onClick={() => {
@@ -161,7 +161,7 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                       />
                       <button
                         onClick={() => saveTagDescription(tag)}
-                        className="text-[9px] font-bold px-3 py-1 bg-primary/20 text-primary rounded-lg hover:bg-primary/30 transition-colors"
+                        className="text-[10px] font-bold px-3 py-1 bg-primary/20 text-primary rounded-lg hover:bg-primary/30 transition-colors"
                       >
                         Save
                       </button>

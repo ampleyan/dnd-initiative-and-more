@@ -224,7 +224,7 @@ ${playersAlive} party members finished above 0 HP.`;
               <div className="p-4 flex gap-4 items-start">
                 {/* Avatar */}
                 <div className="relative shrink-0">
-                  <div className="w-16 h-16 rounded-lg overflow-hidden shadow-[0_0_0_3px_rgba(173,198,255,0.2)]">
+                  <div className="w-16 h-16 rounded-lg overflow-hidden ring-2 ring-outline/30">
                     <AvatarImg src={mvp.avatar} name={mvp.name} className="w-full h-full" />
                   </div>
                   <div className={`absolute -bottom-1.5 -right-1.5 px-2 py-0.5 rounded-[2px] ${mvp.hp.current > 0 ? 'bg-primary' : 'bg-error'}`}>
