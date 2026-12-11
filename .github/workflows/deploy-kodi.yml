@@ -1,11 +1,9 @@
-name: Deploy Kodi tracker
+name: Publish Kodi tracker
 
-# Every push to main is tested, built for ARM64, smoke-tested, published, and then
-# rolled out by the self-hosted runner labelled `kodisrv-tracker`. The host-specific
-# folder and URLs live in repository variables, not in this file:
-#   KODI_TRACKER_DIR         folder holding docker-compose.yml + docker-compose.override.yml
-#   KODI_TRACKER_LOCAL_URL   tracker origin as seen from the host
-#   KODI_TRACKER_PUBLIC_URL  public origin behind the reverse proxy
+# Every push to main is tested, built for ARM64, smoke-tested and published as
+# `:main` (plus `:<commit>`). The Kodi server polls `:main` with its own deploy
+# script, which backs up the database, rolls out the new digest, verifies it and
+# rolls back on failure. Nothing in this workflow runs on that server.
 
 on:
   push:
@@ -27,8 +25,6 @@ jobs:
       cancel-in-progress: true
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
-    outputs:
-      image: ${{ steps.publish.outputs.image }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -57,7 +53,6 @@ jobs:
             test "$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:13001/api/$endpoint")" = 401
           done
       - name: Publish tested image
-        id: publish
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -65,53 +60,4 @@ jobs:
           docker push "${IMAGE}:${GITHUB_SHA}"
           docker tag "${IMAGE}:${GITHUB_SHA}" "${IMAGE}:main"
           docker push "${IMAGE}:main"
-          echo "image=$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGE}:${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
 
-  deploy:
-    needs: build
-    if: github.ref == 'refs/heads/main'
-    # Let a running rollout finish; the next push deploys right after it.
-    concurrency:
-      group: kodi-tracker-production
-      cancel-in-progress: false
-    runs-on: [self-hosted, kodisrv-tracker]
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    env:
-      IMAGE_REF: ${{ needs.build.outputs.image }}
-      TRACKER_DIR: ${{ vars.KODI_TRACKER_DIR }}
-      LOCAL_URL: ${{ vars.KODI_TRACKER_LOCAL_URL }}
-      PUBLIC_URL: ${{ vars.KODI_TRACKER_PUBLIC_URL }}
-    steps:
-      - name: Roll out the tested image
-        run: |
-          set -euo pipefail
-          : "${TRACKER_DIR:?Set the KODI_TRACKER_DIR repository variable}"
-          : "${LOCAL_URL:?Set the KODI_TRACKER_LOCAL_URL repository variable}"
-          case "$IMAGE_REF" in "${IMAGE}@sha256:"*) ;; *) echo "Unexpected image ref: $IMAGE_REF" >&2; exit 1 ;; esac
-          cd "$TRACKER_DIR"
-          override=docker-compose.override.yml
-          test "$(grep -cE '^    image: ' "$override")" = 1
-          cp "$override" "$RUNNER_TEMP/override.previous.yml"
-
-          verify() {
-            test "$(docker compose ps --format '{{.Image}}' app)" = "$IMAGE_REF" || return 1
-            curl --retry 15 --retry-all-errors --retry-delay 2 --max-time 10 -fsS "$LOCAL_URL/encounters" -o "$RUNNER_TEMP/local.html" || return 1
-            grep -q '/assets/index-' "$RUNNER_TEMP/local.html" || return 1
-            if [ -n "${PUBLIC_URL:-}" ]; then
-              curl --retry 5 --retry-all-errors --retry-delay 3 --max-time 15 -fsS "$PUBLIC_URL/encounters" -o /dev/null || return 1
-            fi
-          }
-
-          sed -i -E "s#^(    image: ).*#\1${IMAGE_REF}#" "$override"
-          docker compose pull app
-          docker compose up -d --no-build app
-          if verify; then
-            echo "Deployed $IMAGE_REF"
-          else
-            echo "Verification failed; restoring the previous image" >&2
-            cp "$RUNNER_TEMP/override.previous.yml" "$override"
-            docker compose up -d --no-build app
-            exit 1
-          fi
