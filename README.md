@@ -48,7 +48,7 @@ Most combat trackers are either cloud-locked, subscription-gated, or tied to a s
 
 ## Quick start
 
-Requires Node.js 22 LTS (the Docker image uses Node 22).
+Requires Node.js 26 (the Docker image uses Node 26).
 
 ```bash
 npm install
@@ -61,17 +61,21 @@ Copy `.env.example` to `.env` to configure production credentials or optional in
 
 ### Configuration
 
-The only required production settings are:
+The main production settings are:
 
 | Variable | Purpose |
 |---|---|
-| `SESSION_SECRET` | Signs login sessions. Use a long random value. |
+| `SESSION_SECRET` | Signs login sessions. If unset in production, one is generated and kept in `.session-secret` next to the database. |
 | `ADMIN_PASSWORD` | Sets the initial administrator password on first startup. |
 | `DISABLE_LAN_AUTH_BYPASS` | Set to `true` when publicly hosted to require login from every network. |
 
 Optional settings enable local audio, Foundry VTT imports, D&D Beyond seeding, Philips Hue, and Home Assistant. See [.env.example](.env.example) for the complete list. Integration credentials are stored locally in SQLite and should be treated as secrets.
 
 ## Docker
+
+**Just want to run your own copy?** Follow [docs/self-hosting.md](docs/self-hosting.md): one folder, one Compose file, and the published image. No Node.js or source checkout needed.
+
+To build the image from source instead (contributors):
 
 ```bash
 cp .env.example .env
