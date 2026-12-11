@@ -415,7 +415,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           </button>
         </div>
       )}
-      <div className="flex flex-col h-full overflow-hidden">
+      <div className="flex flex-col flex-1 min-h-0 h-full overflow-hidden">
         {/* Details / Notes tab toggle */}
         <div className="flex border-b border-outline/10 shrink-0">
           <button
@@ -555,7 +555,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="flex flex-col flex-1 min-h-0"
+                className="flex flex-col flex-1 min-h-0 overflow-y-auto custom-scrollbar"
               >
               {/* Header */}
               <div className="p-2.5 shrink-0">
@@ -913,9 +913,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
               {/* Tabs */}
               {(attacks.length > 0 || abilities.length > 0 || spells.length > 0) && (
-                <div className="flex flex-col flex-1 min-h-0 border-t border-outline-variant/10">
+                <div className="flex flex-col flex-1 min-h-[min(26rem,65dvh)] border-t border-outline-variant/10">
                   {/* Tab bar */}
-                  <div className="flex shrink-0 border-b border-outline-variant/10">
+                  <div className="sticky top-0 z-10 flex shrink-0 border-b border-outline-variant/10 bg-surface-container-lowest">
                     {tabs.map(t => (
                       <button
                         key={t.key}
