@@ -5,29 +5,31 @@
   --font-headline: "Space Grotesk", sans-serif;
   --font-body: "Inter", sans-serif;
   
-  --color-surface-container-lowest: #0a0f14;
-  --color-surface-container-low: #171c22;
-  --color-surface-container: #1b2026;
-  --color-surface-container-high: #252a30;
-  --color-surface-container-highest: #30353b;
-  
-  --color-primary: #adc6ff;
-  --color-primary-container: #0366d6;
-  --color-on-primary: #002e69;
-  
-  --color-secondary: #bec7d2;
-  --color-secondary-container: #414a53;
-  
-  --color-error: #ffb4ab;
-  --color-error-container: #93000a;
-  
-  --color-background: #0f1419;
-  --color-on-background: #dee3eb;
-  --color-on-surface: #dee3eb;
-  --color-on-surface-variant: #c2c6d6;
-  
-  --color-outline: #8c909f;
-  --color-outline-variant: #424753;
+  /* Defaults are Midnight Void, the shipped default theme, so nothing flashes
+     another palette before the theme class lands. Light overrides below. */
+  --color-surface-container-lowest: #0a0c10;
+  --color-surface-container-low: #111318;
+  --color-surface-container: #1a1d24;
+  --color-surface-container-high: #23262c;
+  --color-surface-container-highest: #2a2e36;
+
+  --color-primary: #ff87bd;
+  --color-primary-container: #ff6cb3;
+  --color-on-primary: #60003a;
+
+  --color-secondary: #a18eff;
+  --color-secondary-container: #42465a;
+
+  --color-error: #f87171;
+  --color-error-container: #5c0010;
+
+  --color-background: #0c0e12;
+  --color-on-background: #f6f6fc;
+  --color-on-surface: #f6f6fc;
+  --color-on-surface-variant: #c0bfd0;
+
+  --color-outline: #8891a8;
+  --color-outline-variant: #46484d40;
 }
 
 @layer base {

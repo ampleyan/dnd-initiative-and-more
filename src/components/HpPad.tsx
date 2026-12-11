@@ -4,6 +4,7 @@ import type { Combatant, CombatantUpdateOptions, LogEntry } from '../types';
 import { applyHpChange, hpTone, isDefeated, type HpChangeMode, type HpChangeResult } from '../lib/combatantUtils';
 import { cn } from '../lib/utils';
 import { AvatarImg } from './AvatarImg';
+import { useOptionalToast } from '../hooks/useToast';
 
 export type HpPadMode = HpChangeMode;
 
@@ -25,6 +26,16 @@ export const DAMAGE_TYPES = [
   'acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic',
   'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder',
 ] as const;
+
+/** Shown first; the rest sit behind "More types" so the pad never needs a sideways scroll. */
+const COMMON_DAMAGE_TYPES = ['slashing', 'piercing', 'bludgeoning', 'fire'] as const;
+
+/** Creatures hit recently, most recent first; lives for the session so repeat targets float up. */
+let recentTargetIds: string[] = [];
+
+type TargetGroup = 'Enemies' | 'Party' | 'Allies';
+const groupOf = (c: Combatant): TargetGroup =>
+  c.type === 'player' ? 'Party' : c.isFriendly || c.ownerId ? 'Allies' : 'Enemies';
 
 const TONE_TEXT = { healthy: 'text-emerald-400', wounded: 'text-amber-400', critical: 'text-red-400', down: 'text-red-400' } as const;
 
@@ -54,6 +65,7 @@ function describeResult(target: Combatant, result: HpChangeResult, mode: HpPadMo
   const tempAfter = result.updated.tempHp ?? 0;
   if (mode === 'damage' && tempBefore > tempAfter) notes.push(`${tempBefore - tempAfter} absorbed by temp HP`);
   if (result.concentrationDc !== undefined) notes.push(`concentration check DC ${result.concentrationDc}`);
+  if (result.concentrationEnded) notes.push(`concentration on ${target.concentratingOn} ends`);
   if (result.deathSaveFailed) notes.push('fails a death save');
   if (!isDefeated(target) && isDefeated(result.updated)) notes.push('defeated');
   if (target.type === 'player' && target.hp.current > 0 && result.updated.hp.current === 0) notes.push('drops to 0, start death saves');
@@ -78,6 +90,8 @@ export function HpPad({
   const [damageType, setDamageType] = React.useState<string | undefined>();
   const [targetIds, setTargetIds] = React.useState<string[]>(initialTargetIds);
   const [multi, setMulti] = React.useState(initialTargetIds.length > 1);
+  const [allTypes, setAllTypes] = React.useState(false);
+  const toast = useOptionalToast();
 
   const initialKey = `${initialMode}|${initialTargetIds.join(',')}`;
   React.useEffect(() => {
@@ -87,6 +101,7 @@ export function HpPad({
     setDamageType(undefined);
     setTargetIds(initialTargetIds);
     setMulti(initialTargetIds.length > 1);
+    setAllTypes(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialKey]);
 
@@ -115,14 +130,48 @@ export function HpPad({
 
   const apply = () => {
     if (!canApply) return;
-    for (const { target, result } of previews) {
-      if (!result.changed) continue;
+    const applied = previews.filter(p => p.result.changed);
+    for (const { target, result } of applied) {
       if (result.deathSaveFailed) addLogEntry?.({ type: 'death_save_fail', actorName: target.name, actorId: target.id });
       onUpdate(result.updated, result.isDamage ? { isDamage: true, damageType: mode === 'damage' ? damageType : undefined } : undefined);
       if (result.concentrationDc !== undefined) onConcentrationCheck?.(target.id, result.concentrationDc);
     }
+    recentTargetIds = [...applied.map(p => p.target.id), ...recentTargetIds.filter(id => !applied.some(p => p.target.id === id))].slice(0, 6);
+    if (toast && applied.length > 0) {
+      const summary = applied.length === 1
+        ? (() => {
+            const { target, result } = applied[0];
+            const notes = describeResult(target, result, mode, damageType).filter(n => n === 'defeated' || n.startsWith('concentration') || n.startsWith('drops'));
+            return `${nameOf(target)}: ${target.hp.current} → ${result.updated.hp.current} HP${mode === 'temp' ? ` (temp ${result.updated.tempHp ?? 0})` : ''}${notes.length ? ` · ${notes.join(' · ')}` : ''}`;
+          })()
+        : ({
+            damage: `Dealt ${value}${damageType ? ` ${damageType}` : ''} to ${applied.length} targets`,
+            heal: `Healed ${applied.length} targets by ${value}`,
+            temp: `Gave ${applied.length} targets ${value} temp HP`,
+            set: `Set ${applied.length} targets to ${value} HP`,
+          })[mode];
+      toast.showToast(summary, 'success', {
+        label: 'Undo',
+        onClick: () => { for (const { target } of applied) onUpdate(target); },
+      });
+    }
     onClose();
   };
+
+  const grouped = (['Enemies', 'Party', 'Allies'] as TargetGroup[])
+    .map(group => ({
+      group,
+      members: combatants
+        .filter(c => groupOf(c) === group)
+        .map((c, order) => ({ c, order, recent: recentTargetIds.indexOf(c.id), out: isDefeated(c) || c.tags.includes('dead') }))
+        .sort((a, b) => Number(a.out) - Number(b.out)
+          || (a.recent === -1 ? 99 : a.recent) - (b.recent === -1 ? 99 : b.recent)
+          || a.order - b.order)
+        .map(entry => entry.c),
+    }))
+    .filter(g => g.members.length > 0);
+  const visibleTypes: (string | undefined)[] = [undefined, ...(allTypes ? DAMAGE_TYPES : COMMON_DAMAGE_TYPES)];
+  if (damageType && !visibleTypes.includes(damageType)) visibleTypes.push(damageType);
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if ((event.target as HTMLElement).tagName === 'INPUT') return;
@@ -196,8 +245,12 @@ export function HpPad({
                   Several targets
                 </label>
               </div>
-              <ul className="custom-scrollbar flex max-h-[30dvh] gap-2 overflow-x-auto px-3 pb-3 md:max-h-none md:flex-1 md:flex-col md:overflow-x-visible md:overflow-y-auto">
-                {combatants.map(c => {
+              <div className="custom-scrollbar flex max-h-[30dvh] gap-3 overflow-x-auto px-3 pb-3 md:max-h-none md:flex-1 md:flex-col md:overflow-x-visible md:overflow-y-auto">
+                {grouped.map(({ group, members }) => (
+                <div key={group} role="group" aria-label={group} className="flex shrink-0 gap-2 md:flex-col">
+                <h3 className="hidden text-xs font-bold text-on-surface-variant md:block">{group}</h3>
+                <ul className="flex gap-2 md:flex-col">
+                {members.map(c => {
                   const selected = targetIds.includes(c.id);
                   const tone = hpTone(c);
                   const defeated = isDefeated(c);
@@ -219,7 +272,7 @@ export function HpPad({
                           <span className="flex items-center gap-1.5">
                             <span className="truncate font-headline text-sm font-bold">{nameOf(c)}</span>
                             {c.id === activeCombatantId && <span className="shrink-0 rounded bg-primary/15 px-1.5 text-[10px] font-bold uppercase tracking-wide text-primary">Turn</span>}
-                            {c.hidden && <EyeOff className="size-3.5 shrink-0 text-amber-300" aria-label="Hidden from players" />}
+                            {c.hidden && <EyeOff className="size-3.5 shrink-0 text-on-surface-variant" aria-label="Hidden from players" />}
                           </span>
                           <span className="mt-0.5 flex items-center gap-2 text-xs text-on-surface-variant">
                             <span className={cn('font-headline font-bold tabular-nums', TONE_TEXT[tone])}>
@@ -235,7 +288,10 @@ export function HpPad({
                     </li>
                   );
                 })}
-              </ul>
+                </ul>
+                </div>
+                ))}
+              </div>
             </section>
 
             <section aria-label="Amount" className="flex flex-col gap-3 border-t border-outline-variant/60 p-3 md:border-t-0">
@@ -247,8 +303,8 @@ export function HpPad({
               </output>
 
               {mode === 'damage' && (
-                <div className="custom-scrollbar flex gap-1.5 overflow-x-auto pb-1" role="radiogroup" aria-label="Damage type">
-                  {[undefined, ...DAMAGE_TYPES].map(type => (
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Damage type">
+                  {visibleTypes.map(type => (
                     <button
                       key={type ?? 'untyped'}
                       type="button"
@@ -263,6 +319,14 @@ export function HpPad({
                       {type ?? 'Untyped'}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => setAllTypes(v => !v)}
+                    aria-expanded={allTypes}
+                    className="min-h-11 shrink-0 rounded-lg px-3 text-xs font-semibold text-on-surface-variant underline-offset-4 hover:text-on-surface hover:underline"
+                  >
+                    {allTypes ? 'Fewer types' : 'More types'}
+                  </button>
                 </div>
               )}
 

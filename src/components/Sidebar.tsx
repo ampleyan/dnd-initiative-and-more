@@ -106,8 +106,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {collapsed ? APP_SHORT_NAME : APP_NAME}
           </h1>
           {!collapsed && <p className="text-[10px] uppercase tracking-[0.2em] text-outline font-bold opacity-60">Dungeon Master Mode</p>}
-          {collapsed && <p className="text-[10px] text-outline/40 font-mono mt-0.5">v{version}</p>}
-          {!collapsed && <p className="text-[10px] text-outline/40 font-mono mt-0.5">v{version}</p>}
+          {collapsed && <p className="text-[10px] text-on-surface-variant font-mono mt-0.5">v{version}</p>}
+          {!collapsed && <p className="text-[10px] text-on-surface-variant font-mono mt-0.5">v{version}</p>}
         </div>
         
         <nav aria-label="Primary navigation" className="flex flex-col w-full gap-1">
@@ -379,8 +379,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onShowOnboarding}
             title="Take a tour"
             className={cn(
-              "flex items-center gap-4 rounded-lg transition-all text-outline hover:text-on-surface hover:bg-white/5",
-              collapsed ? "justify-center p-2.5 w-12" : "w-full px-4 py-2.5"
+              "flex min-h-11 items-center gap-4 rounded-lg transition-all text-on-surface-variant hover:text-on-surface hover:bg-white/5",
+              collapsed ? "justify-center w-12" : "w-full px-4"
             )}
           >
             <HelpCircle className="w-5 h-5 shrink-0" />

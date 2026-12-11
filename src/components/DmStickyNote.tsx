@@ -40,7 +40,7 @@ export const DmStickyNote: React.FC<DmStickyNoteProps> = ({ encounterId, value, 
     localStorage.setItem(`dm-sticky-position-${encounterId}`, JSON.stringify(position));
   }, [encounterId, position]);
 
-  const pill = 'fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex min-h-11 items-center gap-2 rounded-full border border-amber-400/40 bg-surface-container-highest px-4 text-sm font-semibold text-on-surface shadow-lg hover:bg-surface-container-high';
+  const pill = 'fixed left-4 lg:left-auto lg:right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex min-h-11 items-center gap-2 rounded-full border border-amber-400/40 bg-surface-container-highest px-4 text-sm font-semibold text-on-surface shadow-lg hover:bg-surface-container-high';
 
   if (closed) {
     return (

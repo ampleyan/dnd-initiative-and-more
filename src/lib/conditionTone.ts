@@ -5,7 +5,7 @@
  */
 export type ConditionTone = 'harm' | 'help' | 'magic' | 'neutral';
 
-const HELP = new Set(['blessed', 'hasted', 'raging', 'inspired']);
+const HELP = new Set(['blessed', 'hasted', 'raging', 'inspired', 'invisible']);
 const MAGIC = new Set(['concentrating', 'hunters-mark']);
 const NEUTRAL = new Set(['reaction-spent']);
 

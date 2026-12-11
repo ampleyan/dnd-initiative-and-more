@@ -17,7 +17,7 @@ export const CONDITIONS: Condition[] = [
     description: "Speed becomes 0. Ends if grappler is incapacitated or the creature is removed from the grappler's reach." },
   { id: 'incapacitated', name: 'Incapacitated', icon: 'XCircle', color: 'bg-red-700',
     description: "Can't take actions or reactions." },
-  { id: 'invisible', name: 'Invisible', icon: 'Eye', color: 'bg-red-700',
+  { id: 'invisible', name: 'Invisible', icon: 'Eye', color: 'bg-emerald-700',
     description: "Impossible to see without special sense. Attack rolls against it have disadvantage; its attack rolls have advantage. Not considered hidden." },
   { id: 'paralyzed', name: 'Paralyzed', icon: 'Square', color: 'bg-red-700',
     description: "Incapacitated; can't move or speak. Automatically fails STR and DEX saves. Attacks against it have advantage; hits within 5 ft are critical hits." },

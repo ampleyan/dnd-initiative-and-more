@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-11T09:21:23.596Z",
+  "generatedAt": "2026-12-11T09:59:49.197Z",
   "title": "Design System: Initiative Tracker",
   "extensions": {
     "colorMeta": {
@@ -562,6 +562,7 @@
       "Do make numerals (initiative, HP, AC, round) the heaviest element in Space Grotesk, with small uppercase tracked labels above them.",
       "Do design and check in Midnight Void first, then confirm that the Light theme still reads.",
       "Do keep tablet controls at least 44px (`min-h-11`) for live-combat actions.",
+      "Do guard every action that can't be taken back with the two-tap `ConfirmButton`.",
       "Do route every HP change through `applyHpChange` and the HP pad, so temp HP, resistances, death saves and concentration checks behave the same everywhere."
     ],
     "donts": [

@@ -65,7 +65,11 @@ describe('NPC waves', () => {
   it('reveals and conceals waves independently and keeps revealed groups available', async () => {
     const props = contentProps();
     render(<MainContent {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal Gate guards' }));
+    const reveal = screen.getByRole('button', { name: 'Reveal Gate guards' });
+    fireEvent.click(reveal);
+    expect(requests.reveal).not.toHaveBeenCalled();
+    expect(reveal).toHaveTextContent('Show 1 on the TV?');
+    fireEvent.click(reveal);
     await waitFor(() => expect(requests.reveal).toHaveBeenCalledWith('a', 'Gate guards'));
     await waitFor(() => expect(props.handleLoadEncounter).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: 'Conceal Roof archers' }));
@@ -93,6 +97,7 @@ describe('NPC waves', () => {
     requests.reveal.mockImplementationOnce(() => new Promise<void>(resolve => { finishRequest = resolve; }));
     const props = contentProps();
     const view = render(<MainContent {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal Gate guards' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reveal Gate guards' }));
     view.rerender(<MainContent {...props} currentEncounterId="b" />);
     await act(async () => { finishRequest!(); });
@@ -193,6 +198,7 @@ describe('event-triggered wave availability', () => {
       { id: 'Gate guards', name: 'Gate guards', revealed: false, trigger: { kind: 'manual' } },
     ];
     render(<MainContent {...contentProps({ savedEncounters: [makeEncounter(waves)] })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal Gate guards' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reveal Gate guards' }));
     await waitFor(() => expect(requests.reveal).toHaveBeenCalledWith('a', 'Gate guards'));
   });

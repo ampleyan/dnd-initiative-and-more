@@ -71,8 +71,10 @@ export interface HpChangeResult {
   updated: Combatant;
   /** HP lost after temp HP absorption (damage and set modes). */
   actualDamage: number;
-  /** Present only when the target is concentrating and lost real HP. */
+  /** Present only when the target is concentrating, lost real HP, and is still standing. */
   concentrationDc?: number;
+  /** The target was concentrating and dropped to 0 HP, so the spell ends without a save. */
+  concentrationEnded?: boolean;
   /** A downed, unstable player took damage: one automatic death-save failure. */
   deathSaveFailed: boolean;
   /** Pass to onUpdate so combat tracking records the loss as damage. */
@@ -92,11 +94,14 @@ export function applyHpChange(c: Combatant, mode: HpChangeMode, amount: number, 
   if (mode === 'damage') {
     if (value === 0) return unchanged;
     const wasDownUnstable = c.type === 'player' && c.hp.current === 0 && !!c.deathSaves && !c.deathSaves.stable;
-    const { updated, actualDamage } = applyDamage(c, value, damageType);
+    const { updated: damaged, actualDamage } = applyDamage(c, value, damageType);
+    const dropped = !!c.concentratingOn && actualDamage > 0 && damaged.hp.current <= 0;
+    const updated = dropped ? endConcentration(damaged) : damaged;
     return {
       updated,
       actualDamage,
-      concentrationDc: c.concentratingOn && actualDamage > 0 ? Math.max(10, Math.floor(actualDamage / 2)) : undefined,
+      concentrationDc: c.concentratingOn && actualDamage > 0 && !dropped ? Math.max(10, Math.floor(actualDamage / 2)) : undefined,
+      concentrationEnded: dropped || undefined,
       deathSaveFailed: wasDownUnstable,
       isDamage: true,
       changed: true,
@@ -120,10 +125,16 @@ export function applyHpChange(c: Combatant, mode: HpChangeMode, amount: number, 
     return { ...unchanged, updated: applyHeal(c, target - c.hp.current), changed: true };
   }
   let updated: Combatant = { ...c, hp: { ...c.hp, current: target } };
+  if (target === 0 && c.concentratingOn) updated = endConcentration(updated);
   if (target === 0 && c.type === 'player' && !c.deathSaves) {
     updated = { ...updated, deathSaves: { successes: 0, failures: 0, stable: false } };
   }
-  return { ...unchanged, updated, actualDamage: c.hp.current - target, isDamage: true, changed: true };
+  return { ...unchanged, updated, actualDamage: c.hp.current - target, isDamage: true, changed: true, concentrationEnded: (target === 0 && !!c.concentratingOn) || undefined };
+}
+
+/** Dropping to 0 HP knocks a creature out (or kills it), which ends concentration outright. */
+function endConcentration(c: Combatant): Combatant {
+  return { ...c, concentratingOn: undefined, conditions: c.conditions.filter(id => id !== 'concentrating') };
 }
 
 /** Monsters and NPCs at 0 HP are out of the fight; downed players are dying, not defeated. */

@@ -7,7 +7,7 @@ function sanitizeHtml(html: string): string {
     .replace(/\bon\w+\s*=/gi, 'data-removed=')
     .replace(/javascript:/gi, '');
 }
-import { X, Sparkles, Zap, Edit2, Swords, Users, Shield, ChevronDown, ChevronRight, BookOpen } from 'lucide-react';
+import { X, Sparkles, Zap, Edit2, Swords, Users, Shield, ChevronDown, ChevronRight, BookOpen, Tag } from 'lucide-react';
 import { FoundryJournalPicker } from './FoundryJournalPicker';
 import { cn, clean5eTags } from '../lib/utils';
 import { getSpellIcon } from '../lib/spellIcons';
@@ -16,6 +16,7 @@ import { getSpellSaveDc, hpTone } from '../lib/combatantUtils';
 import { CR_TABLE } from '../constants/crTable';
 import { AvatarImg } from './AvatarImg';
 import { CONDITIONS } from '../constants';
+import { CONDITION_TONE_CLASS, conditionTone } from '../lib/conditionTone';
 
 type ActionTab = 'attacks' | 'abilities' | 'spells';
 
@@ -270,6 +271,7 @@ interface RightSidebarProps {
   setIsEditModalOpen: (open: boolean) => void;
   setIsStatusModalOpen: (open: boolean) => void;
   setQuickActionCombatantId: (id: string) => void;
+  setQuickActionMode?: (mode: 'damage' | 'heal' | 'tempHp') => void;
   setIsQuickActionModalOpen: (open: boolean) => void;
   currentEncounterId: string | null;
   activeTab: string;
@@ -298,6 +300,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   setIsStatusModalOpen,
   setQuickActionCombatantId,
   setIsQuickActionModalOpen,
+  setQuickActionMode,
   currentEncounterId,
   activeTab,
   onUseAction,
@@ -394,20 +397,21 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     <>
       {isMobileOpen && (
         <div
-          className="fixed inset-0 z-[55] bg-black/60 md:hidden"
+          className="fixed inset-0 z-[55] bg-black/60 lg:hidden"
           onClick={onMobileClose}
         />
       )}
     <aside id="combatant-details" aria-label="Combatant details" className={cn(
       "bg-surface-container-lowest border-outline-variant/15 flex-col lg:flex lg:w-64 xl:w-72 2xl:w-80 lg:border-l lg:h-full lg:sticky lg:top-0",
       isMobileOpen
-        ? "flex shrink-0 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-[60] max-md:h-[80dvh] max-md:w-full max-md:rounded-t-2xl max-md:border-t md:max-lg:h-dvh md:max-lg:w-[19rem] md:max-lg:border-l pb-safe"
+        ? "flex shrink-0 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-[60] max-lg:h-[80dvh] max-lg:w-full max-lg:rounded-t-2xl max-lg:border-t max-lg:shadow-2xl pb-safe"
         : "max-lg:hidden"
     )}>
       {isMobileOpen && (
-        <div className="flex justify-end border-b border-outline/10 px-2 lg:hidden">
-          <button type="button" onClick={onMobileClose} className="min-h-11 rounded-lg px-3 text-sm text-outline hover:text-on-surface">
-            Close details
+        <div className="flex items-center justify-between border-b border-outline-variant px-3 lg:hidden">
+          <span className="text-sm font-bold text-on-surface">Details</span>
+          <button type="button" onClick={onMobileClose} aria-label="Close details" className="grid min-h-11 min-w-11 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface">
+            <X className="size-5" />
           </button>
         </div>
       )}
@@ -815,7 +819,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     {displayedCombatant.conditions.map(cId => {
                       const condition = CONDITIONS.find(c => c.id === cId);
                       return condition ? (
-                        <span key={cId} className={cn('px-1.5 py-0.5 rounded-full text-[10px] font-bold text-white', condition.color)}>
+                        <span key={cId} className={cn('rounded-md border px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide', CONDITION_TONE_CLASS[conditionTone(cId)])}>
                           {condition.name}
                         </span>
                       ) : null;
@@ -835,21 +839,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                         return (
                           <div key={featureId} className="flex items-center gap-1.5">
                             <span className="text-[10px] text-on-surface-variant truncate flex-1 min-w-0" title={feat.name}>{feat.name}</span>
-                            <div className="flex gap-0.5 flex-wrap shrink-0">
+                            <div className="flex shrink-0 flex-wrap gap-0.5" aria-hidden="true">
                               {Array.from({ length: feat.total }).map((_, i) => (
-                                <button
-                                  key={i}
-                                  onClick={() => onUseFeature?.(displayedCombatant.id, featureId)}
-                                  className={`w-3.5 h-3.5 rounded-sm border transition-all ${
-                                    i < remaining
-                                      ? 'bg-amber-500/70 border-amber-500/50 hover:bg-error/70 hover:border-error/50'
-                                      : 'bg-transparent border-outline/20 hover:border-amber-500/30'
-                                  }`}
-                                  title={i < remaining ? `Use ${feat.name}` : 'Used'}
-                                />
+                                <span key={i} className={cn('size-2.5 rounded-sm border', i < remaining ? 'border-amber-400/60 bg-amber-400/70' : 'border-outline/30')} />
                               ))}
                             </div>
-                            <span className="text-[10px] text-on-surface-variant shrink-0">{remaining}/{feat.total}</span>
+                            <span className="shrink-0 text-[10px] tabular-nums text-on-surface-variant">{remaining}/{feat.total}</span>
+                            <button
+                              type="button"
+                              disabled={remaining <= 0}
+                              onClick={() => onUseFeature?.(displayedCombatant.id, featureId)}
+                              aria-label={`Use ${feat.name}`}
+                              className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-semibold text-on-surface hover:bg-surface-container-high disabled:opacity-40"
+                            >Use</button>
                           </div>
                         );
                       })}
@@ -857,41 +859,39 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   </div>
                 )}
 
-                {/* Compact action row */}
-                <div className="flex items-center gap-1.5 mb-1.5">
+                {/* Compact action row: labelled, 44px, neutral except the damage action */}
+                <div className="mb-1.5 grid grid-cols-2 gap-1.5">
                   <button
-                    onClick={() => { setQuickActionCombatantId(displayedCombatant.id); setIsQuickActionModalOpen(true); }}
-                    title="Damage / Heal"
-                    className="p-1.5 bg-error/10 border border-error/20 rounded-lg hover:bg-error/20 transition-all"
+                    onClick={() => { setQuickActionMode?.('damage'); setQuickActionCombatantId(displayedCombatant.id); setIsQuickActionModalOpen(true); }}
+                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-red-400/40 bg-red-400/10 text-xs font-bold text-red-200 transition-colors hover:bg-red-400/20"
                   >
-                    <Swords className="w-3.5 h-3.5 text-error" />
-                  </button>
-                  <button
-                    onClick={() => { setEditingCombatantId(displayedCombatant.id); setIsEditModalOpen(true); }}
-                    title="Edit combatant"
-                    className="p-1.5 bg-primary/10 border border-primary/20 rounded-lg hover:bg-primary/20 transition-all"
-                  >
-                    <Edit2 className="w-3.5 h-3.5 text-primary" />
+                    <Swords className="size-4" aria-hidden="true" /> HP
                   </button>
                   <button
                     onClick={() => { setEditingCombatantId(displayedCombatant.id); setIsStatusModalOpen(true); }}
-                    title="Conditions / Status"
-                    className="p-1.5 bg-violet-500/10 border border-violet-500/20 rounded-lg hover:bg-violet-500/20 transition-all"
+                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-outline-variant text-xs font-bold text-on-surface transition-colors hover:bg-surface-container-high"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+                    <Tag className="size-4 text-on-surface-variant" aria-hidden="true" /> Conditions
+                  </button>
+                  <button
+                    onClick={() => { setEditingCombatantId(displayedCombatant.id); setIsEditModalOpen(true); }}
+                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-outline-variant text-xs font-bold text-on-surface transition-colors hover:bg-surface-container-high"
+                  >
+                    <Edit2 className="size-4 text-on-surface-variant" aria-hidden="true" /> Edit
                   </button>
                   {displayedCombatant.type !== 'player' && (
                     <button
                       onClick={() => onUpdate?.({ ...displayedCombatant, isFriendly: !displayedCombatant.isFriendly })}
-                      title={displayedCombatant.isFriendly ? 'Remove friendly' : 'Mark as friendly'}
+                      aria-pressed={!!displayedCombatant.isFriendly}
                       className={cn(
-                        "p-1.5 border rounded-lg transition-all",
+                        'flex min-h-11 items-center justify-center gap-1.5 rounded-lg border text-xs font-bold transition-colors',
                         displayedCombatant.isFriendly
-                          ? "bg-emerald-500/20 border-emerald-500/40 hover:bg-emerald-500/30"
-                          : "bg-white/5 border-white/10 hover:bg-emerald-500/10 hover:border-emerald-500/30"
+                          ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
+                          : 'border-outline-variant text-on-surface hover:bg-surface-container-high',
                       )}
                     >
-                      <Shield className={cn("w-3.5 h-3.5", displayedCombatant.isFriendly ? "text-emerald-400" : "text-on-surface-variant")} />
+                      <Shield className={cn('size-4', displayedCombatant.isFriendly ? 'text-emerald-300' : 'text-on-surface-variant')} aria-hidden="true" />
+                      {displayedCombatant.isFriendly ? 'Friendly' : 'Mark friendly'}
                     </button>
                   )}
                 </div>
@@ -1121,7 +1121,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   <Users className="w-5 h-5 text-outline" />
                 </div>
                 <h3 className="font-headline font-bold text-on-surface text-sm mb-1">No Selection</h3>
-                <p className="text-[10px] text-outline leading-relaxed">Click a combatant to view details.</p>
+                <p className="text-[10px] text-outline leading-relaxed">Tap a combatant to see its details. During combat this follows the active turn.</p>
               </div>
             )}
           </AnimatePresence>

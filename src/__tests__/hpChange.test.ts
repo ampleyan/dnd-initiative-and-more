@@ -15,7 +15,15 @@ describe('applyHpChange — damage', () => {
   it('asks for a concentration check only when the target is concentrating', () => {
     expect(applyHpChange(make({}), 'damage', 8).concentrationDc).toBeUndefined();
     expect(applyHpChange(make({ concentratingOn: 'Hold Person' }), 'damage', 8).concentrationDc).toBe(10);
-    expect(applyHpChange(make({ concentratingOn: 'Fly' }), 'damage', 30).concentrationDc).toBe(15);
+    expect(applyHpChange(make({ concentratingOn: 'Fly', hp: { current: 40, max: 40 } }), 'damage', 30).concentrationDc).toBe(15);
+  });
+
+  it('ends concentration without a save when the damage drops the target to 0', () => {
+    const result = applyHpChange(make({ concentratingOn: 'Hold Person', conditions: ['concentrating'] }), 'damage', 25);
+    expect(result.concentrationDc).toBeUndefined();
+    expect(result.concentrationEnded).toBe(true);
+    expect(result.updated.concentratingOn).toBeUndefined();
+    expect(result.updated.conditions).not.toContain('concentrating');
   });
 
   it('skips the concentration check when temp HP absorbs all damage', () => {

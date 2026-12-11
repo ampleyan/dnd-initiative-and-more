@@ -1,7 +1,8 @@
 import React from 'react';
 import { motion, AnimatePresence, Reorder, useDragControls } from 'motion/react';
 import type { DragControls } from 'motion/react';
-import { Users, Save, Square, Monitor, ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, Play, Edit2, Heart, UserPlus, Swords, Sparkles, AlertTriangle, Plus, Trash2, Music, Undo2, Redo2, MoreHorizontal, Coffee, CloudRain, SlidersHorizontal } from 'lucide-react';
+import { Users, Save, Square, Monitor, ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, Play, Edit2, Heart, UserPlus, Swords, Sparkles, AlertTriangle, Plus, Trash2, Music, Undo2, Redo2, MoreHorizontal, Coffee, CloudRain, SlidersHorizontal, Tag, Check, EyeOff, ChevronUp, ChevronDown } from 'lucide-react';
+import { ConfirmButton } from './ConfirmButton';
 import { TurnCommandCenter } from './TurnCommandCenter';
 import { CombatantRow } from './CombatantRow';
 import { ParticipantControls } from './ParticipantControls';
@@ -128,7 +129,7 @@ const ResetDbPanel: React.FC = () => {
         <Trash2 className="w-4 h-4 text-red-400" />
         <h3 className="text-sm font-bold text-on-surface">Danger Zone</h3>
       </div>
-      <p className="text-xs text-outline leading-relaxed">
+      <p className="text-xs text-on-surface-variant leading-relaxed">
         Reset the database — removes all encounters, monsters, spells, players, campaigns and sounds.
         User accounts and integration settings (Hue, HA) are preserved.
       </p>
@@ -139,7 +140,7 @@ const ResetDbPanel: React.FC = () => {
           <span className="text-xs text-red-400 font-bold flex-1">Are you sure? This cannot be undone.</span>
           <button
             onClick={() => setConfirm(false)}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-surface-container-high text-outline hover:text-on-surface transition-colors"
+            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors"
           >
             Cancel
           </button>
@@ -592,6 +593,314 @@ export const MainContent: React.FC<MainContentProps> = ({
     row.scrollIntoView?.({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
   }, [activeTurnId, isPlayerView]);
 
+  const showWaves = combatants.some(c => c.type === 'monster') && (
+    new Set(combatants.filter(c => c.type === 'monster').map(c => c.waveId ?? 'default')).size > 1
+    || combatants.some(c => c.type === 'monster' && c.hidden)
+  );
+  const hiddenMonsterCount = combatants.filter(c => c.type === 'monster' && c.hidden).length;
+  const wavesList = (() => {
+                    const rawWaves = currentEncounter?.waves ?? [];
+                    const evaluatedWaves = evaluateWaveAvailability(rawWaves, combatants, currentRound);
+                    return Array.from(new Set(combatants.filter(c => c.type === 'monster').map(c => c.waveId ?? 'default'))).map(waveId => {
+                      const members = combatants.filter(c => c.type === 'monster' && (c.waveId ?? 'default') === waveId);
+                      const hiddenCount = members.filter(c => c.hidden).length;
+                      const livingCount = members.filter(c => c.hp.current > 0).length;
+                      const status = livingCount === 0
+                        ? 'Defeated'
+                        : hiddenCount === members.length
+                          ? 'Hidden'
+                          : hiddenCount === 0
+                            ? 'Revealed'
+                            : 'Partially revealed';
+                      const waveData = evaluatedWaves.find(w => w.id === waveId);
+                      const isAvailable = hiddenCount > 0 && waveData?.available === true;
+                      return (
+                        <div key={waveId} className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm text-on-surface">{waveId === 'default' ? 'Main group' : waveId} <span className="text-on-surface-variant">· {status}</span></span>
+                          {isAvailable && (
+                            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300" title="This wave's trigger has been met">
+                              <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden="true" /> Available
+                            </span>
+                          )}
+                          <ConfirmButton
+                            aria-label={`Reveal ${waveId === 'default' ? 'main group' : waveId}`}
+                            disabled={changingWave !== null || hiddenCount === 0}
+                            onConfirm={() => changeWaveVisibility(waveId, false)}
+                            confirmLabel={`Show ${hiddenCount} on the TV?`}
+                            armedClassName="border-primary bg-primary text-on-primary hover:bg-primary"
+                            className="min-h-11 rounded-xl border border-primary/50 px-3 text-sm font-bold text-primary hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
+                          >Reveal</ConfirmButton>
+                          <button
+                            aria-label={`Conceal ${waveId === 'default' ? 'main group' : waveId}`}
+                            disabled={changingWave !== null || hiddenCount === members.length}
+                            onClick={() => changeWaveVisibility(waveId, true)}
+                            className="min-h-11 rounded-xl border border-outline-variant px-3 text-sm font-bold text-on-surface hover:bg-surface-container-high disabled:cursor-not-allowed disabled:opacity-40"
+                          >Hide</button>
+                        </div>
+                      );
+                    });
+                  })();
+
+  const toolbarContent = (() => {
+                    const hueControl = (currentEncounterId && <HueEncounterControl
+                    key={currentEncounterId}
+                    enabled={hueEnabled ?? false}
+                    preset={currentEncounter?.huePreset}
+                    onPresetChange={currentEncounterId && onUpdateEncounter
+                      ? preset => onUpdateEncounter(currentEncounterId, { huePreset: preset })
+                      : undefined}
+                  />);
+                    const weatherControl = (currentEncounterId && onUpdateEncounter && currentEncounter && <label className="flex items-center gap-2 rounded-lg border border-outline/25 px-3 py-2 text-xs font-bold text-on-surface-variant hover:text-on-surface">
+                    <CloudRain className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Weather</span>
+                    <select
+                      aria-label="Weather"
+                      value={currentEncounter.weather ?? 'none'}
+                      onChange={e => onUpdateEncounter(currentEncounterId, { weather: e.target.value as Encounter['weather'] })}
+                      className="max-w-24 bg-transparent text-xs font-bold text-on-surface outline-none"
+                    >
+                      <option value="none">None</option>
+                      <option value="snow">Snow</option>
+                      <option value="rain">Rain</option>
+                      <option value="storm">Storm</option>
+                      <option value="ash">Ash</option>
+                      <option value="fog">Fog</option>
+                      <option value="motes">Motes</option>
+                      <option value="leaves">Leaves</option>
+                      <option value="sand">Sand</option>
+                    </select>
+                  </label>);
+                    const pvSettings = currentEncounter?.playerViewSettings ?? DEFAULT_PLAYER_VIEW_SETTINGS;
+    const setPv = (next: Partial<typeof pvSettings>) => {
+      if (currentEncounterId && onUpdateEncounter) onUpdateEncounter(currentEncounterId, { playerViewSettings: { ...pvSettings, ...next } });
+    };
+    const PRESET_HELP: Record<PlayerViewPreset, string> = {
+      tactical: 'Everything except exact monster HP, which shows in bands.',
+      cinematic: 'Names only: no order, no numbers. Defeated creatures leave the screen.',
+      mystery: 'Monsters stay nameless and unreadable; the party is fully shown.',
+      boss: 'Boss HP in bands; other monsters show no HP or AC.',
+    };
+    const sameDisclosure = (x: typeof pvSettings.party, y: typeof pvSettings.party) =>
+      x.showName === y.showName && x.showAc === y.showAc && x.showConditions === y.showConditions && x.hpMode === y.hpMode;
+    const activePreset = (['tactical', 'cinematic', 'mystery', 'boss'] as PlayerViewPreset[]).find(preset => {
+      const p = applyPreset(preset);
+      return sameDisclosure(p.party, pvSettings.party) && sameDisclosure(p.monsters, pvSettings.monsters) && sameDisclosure(p.bosses, pvSettings.bosses)
+        && p.showInitiativeOrder === pvSettings.showInitiativeOrder && p.showRoundTurnBanner === pvSettings.showRoundTurnBanner && p.defeatedCombatants === pvSettings.defeatedCombatants;
+    });
+    const pvSwitch = (label: string, checked: boolean, onChange: (value: boolean) => void) => (
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-1 text-sm text-on-surface hover:bg-surface-container">
+        <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} className="size-4 accent-[var(--color-primary)]" />
+        {label}
+      </label>
+    );
+    const pvSelect = 'min-h-11 w-full rounded-lg border border-outline-variant bg-surface-container px-2 text-sm text-on-surface';
+    const playerViewBody = currentEncounterId && onUpdateEncounter && (
+      <div className="space-y-3">
+        <fieldset className="space-y-1.5">
+          <legend className="mb-1 text-xs font-bold text-on-surface-variant">Preset</legend>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(['tactical', 'cinematic', 'mystery', 'boss'] as PlayerViewPreset[]).map(preset => (
+              <button
+                key={preset}
+                type="button"
+                aria-pressed={activePreset === preset}
+                onClick={() => onUpdateEncounter(currentEncounterId, { playerViewSettings: applyPreset(preset, pvSettings.spotlight) })}
+                className={cn('min-h-11 rounded-lg border px-2 text-sm font-semibold capitalize transition-colors',
+                  activePreset === preset ? 'border-primary/60 bg-primary/15 text-primary' : 'border-outline-variant text-on-surface hover:bg-surface-container')}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs leading-relaxed text-on-surface-variant">{activePreset ? PRESET_HELP[activePreset] : 'Custom: set what each group shows below.'}</p>
+        </fieldset>
+        {(['party', 'monsters', 'bosses'] as const).map(role => {
+          const disclosure = pvSettings[role];
+          const setRole = (next: Partial<typeof disclosure>) => setPv({ [role]: { ...disclosure, ...next } });
+          return (
+            <fieldset key={role} className="space-y-1 border-t border-outline-variant/60 pt-2">
+              <legend className="pt-2 text-xs font-bold capitalize text-on-surface">{role === 'bosses' ? 'Bosses (legendary)' : role}</legend>
+              <div className="grid grid-cols-3 gap-1">
+                {pvSwitch('Name', disclosure.showName, v => setRole({ showName: v }))}
+                {pvSwitch('AC', disclosure.showAc, v => setRole({ showAc: v }))}
+                {pvSwitch('Conditions', disclosure.showConditions, v => setRole({ showConditions: v }))}
+              </div>
+              <select aria-label={`${role} HP`} value={disclosure.hpMode} onChange={e => setRole({ hpMode: e.target.value as typeof disclosure.hpMode })} className={pvSelect}>
+                <option value="hidden">HP hidden</option>
+                <option value="banded">HP as a band (healthy, bloodied…)</option>
+                <option value="exact">Exact HP</option>
+              </select>
+            </fieldset>
+          );
+        })}
+        <fieldset className="space-y-1 border-t border-outline-variant/60 pt-2">
+          <legend className="pt-2 text-xs font-bold text-on-surface">Screen</legend>
+          <div className="grid grid-cols-2 gap-1">
+            {pvSwitch('Initiative order', pvSettings.showInitiativeOrder, v => setPv({ showInitiativeOrder: v }))}
+            {pvSwitch('Round banner', pvSettings.showRoundTurnBanner, v => setPv({ showRoundTurnBanner: v }))}
+          </div>
+          <select aria-label="Defeated creatures" value={pvSettings.defeatedCombatants} onChange={e => setPv({ defeatedCombatants: e.target.value as 'dim' | 'hide' })} className={pvSelect}>
+            <option value="dim">Dim defeated creatures</option>
+            <option value="hide">Hide defeated creatures</option>
+          </select>
+          <label className="block space-y-1 pt-1">
+            <span className="text-xs font-bold text-on-surface-variant">Spotlight</span>
+            <select
+              value={pvSettings.spotlight?.combatantId ?? ''}
+              onChange={e => setPv({ spotlight: e.target.value ? { combatantId: e.target.value } : undefined })}
+              className={pvSelect}
+            >
+              <option value="">Nobody</option>
+              {combatants.filter(c => !c.hidden).map(c => <option key={c.id} value={c.id}>{displayNames?.get(c.id) ?? c.name}</option>)}
+            </select>
+          </label>
+        </fieldset>
+        <button
+          type="button"
+          onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/player/${currentEncounterId}`)}
+          className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-outline-variant px-3 text-left text-sm text-on-surface hover:bg-surface-container"
+        >
+          <ExternalLink className="size-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+          Copy player view link
+        </button>
+      </div>
+    );
+    const playerViewControl = (inline: boolean) => playerViewBody && (
+      <details className={cn(inline ? 'w-full rounded-xl border border-outline-variant' : 'relative')}>
+        <summary className={cn('flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-3 text-sm font-semibold text-on-surface-variant hover:text-on-surface [&::-webkit-details-marker]:hidden', !inline && 'border border-outline-variant')}>
+          <Monitor className="size-4" aria-hidden="true" />
+          What players see
+          {activePreset && <span className="ml-auto text-xs font-normal capitalize text-on-surface-variant">{activePreset}</span>}
+        </summary>
+        <div className={cn(inline ? 'px-3 pb-3' : 'absolute right-0 z-30 mt-1 max-h-[70dvh] w-80 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-highest p-3 shadow-2xl')}>
+          {playerViewBody}
+        </div>
+      </details>
+    );
+                    const showNumberControl = (
+                      <label className="flex min-h-11 cursor-pointer select-none items-center gap-2 text-sm font-semibold text-on-surface-variant hover:text-on-surface">
+                        <input type="checkbox" checked={showOrderInName} onChange={e => toggleOrderInName(e.target.checked)} className="size-4 accent-[var(--color-primary)]" />
+                        Show turn number in names
+                      </label>
+                    );
+                    const rowButtonControls = (
+                      <fieldset className="space-y-0.5">
+                        <legend className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">Buttons on each row</legend>
+                        {([
+                          { id: 'conditions', title: 'Conditions' },
+                          { id: 'damage', title: 'Damage' },
+                          { id: 'heal', title: 'Heal' },
+                        ] as { id: InlineAction; title: string }[]).map(({ id, title }) => (
+                          <label key={id} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-on-surface">
+                            <input type="checkbox" checked={visibleInlineActions.has(id)} onChange={() => toggleInlineAction(id)} className="size-4 accent-[var(--color-primary)]" />
+                            {title}
+                          </label>
+                        ))}
+                      </fieldset>
+                    );
+                    return (
+                      <>
+                        {!isEncounterActive && <>{hueControl}{currentEncounterId && onUpdateEncounter && currentEncounter && <details className="relative">
+                    <summary className="cursor-pointer rounded-lg border border-outline/25 px-3 py-2 text-xs font-bold text-on-surface-variant hover:text-on-surface">Scene start</summary>
+                    <div className="absolute right-0 z-30 mt-1 w-60 space-y-2 rounded-xl border border-outline/20 bg-surface-container-highest p-3 shadow-xl">
+                      <p className="text-[10px] font-black uppercase text-on-surface-variant tracking-wider">Auto-apply on combat start</p>
+                      {([
+                        ['applyBackground', 'Background image', !!currentEncounter.backgroundImage],
+                        ['applyMusic', 'Music URL', !!currentEncounter.musicUrl],
+                        ['applyHuePreset', 'Hue preset', !!currentEncounter.huePreset],
+                        ['applyPlayerView', 'Player view settings', !!currentEncounter.playerViewSettings],
+                        ['applyWeather', 'Weather', !!currentEncounter.weather && currentEncounter.weather !== 'none'],
+                      ] as [keyof SceneStartConfig, string, boolean][]).map(([key, label, hasValue]) => {
+                        const config = normalizeSceneStartConfig(currentEncounter.sceneStart);
+                        return (
+                          <label key={key} className={cn('flex items-center gap-2 text-xs cursor-pointer', !hasValue && 'opacity-40 cursor-not-allowed')}>
+                            <input
+                              type="checkbox"
+                              disabled={!hasValue}
+                              checked={config[key]}
+                              onChange={e => {
+                                const next: SceneStartConfig = { ...normalizeSceneStartConfig(currentEncounter.sceneStart), [key]: e.target.checked };
+                                onUpdateEncounter(currentEncounterId!, { sceneStart: next });
+                              }}
+                            />
+                            <span className={hasValue ? 'text-on-surface' : 'text-on-surface-variant'}>{label}</span>
+                            {!hasValue && <span className="text-[10px] text-on-surface-variant ml-auto">not set</span>}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </details>}{weatherControl}{playerViewControl(false)}</>}
+                        <div className="sm:hidden">{isEncounterActive && (handleUndo || handleRedo) && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={handleUndo}
+                        disabled={!canUndo}
+                        title="Undo last HP change"
+                        className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-outline/20 text-on-surface-variant disabled:opacity-25 hover:text-on-surface hover:border-outline/40 transition-colors disabled:cursor-not-allowed"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={handleRedo}
+                        disabled={!canRedo}
+                        title="Redo"
+                        className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-outline/20 text-on-surface-variant disabled:opacity-25 hover:text-on-surface hover:border-outline/40 transition-colors disabled:cursor-not-allowed"
+                      >
+                        <Redo2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}</div>
+                        <button
+                    onClick={() => {
+                      const next = !multiSelectMode;
+                      setMultiSelectMode(next);
+                      if (!next) setSelectedCombatantIds(new Set());
+                    }}
+                    aria-pressed={multiSelectMode}
+                    className={`flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-colors ${
+                      multiSelectMode
+                        ? 'bg-primary/15 border-primary/50 text-primary'
+                        : 'border-outline-variant text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {multiSelectMode ? 'Cancel selection' : 'Select several'}
+                  </button>
+                  {multiSelectMode && handleDeleteCombatant && <button
+                    disabled={!combatants.some(c => selectedCombatantIds.has(c.id))}
+                    onClick={() => {
+                      const ids = combatants.filter(c => selectedCombatantIds.has(c.id)).map(c => c.id);
+                      if (!confirm(`Remove ${ids.length} selected participants from this encounter? Library entries will be kept.`)) return;
+                      handleDeleteCombatant(ids);
+                      clearMultiSelect();
+                    }}
+                    className="flex items-center gap-1.5 rounded-lg border border-red-400/30 px-3 py-2 text-xs font-bold text-red-400 hover:bg-red-400/10 disabled:opacity-40"
+                  ><Trash2 className="h-4 w-4" /> Remove selected ({combatants.filter(c => selectedCombatantIds.has(c.id)).length})</button>}
+                        <details className="relative" data-table-menu>
+                          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-outline-variant px-3 text-sm font-semibold text-on-surface-variant hover:text-on-surface [&::-webkit-details-marker]:hidden">
+                            <SlidersHorizontal className="size-4" aria-hidden="true" />
+                            {isEncounterActive ? 'Room & layout' : 'Layout'}
+                          </summary>
+                          <div className="absolute right-0 z-40 mt-1 max-h-[75dvh] w-96 max-w-[calc(100vw-2rem)] space-y-4 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-highest p-3 shadow-2xl">
+                            {isEncounterActive && (
+                              <section aria-label="Room" className="space-y-2">
+                                <h3 className="text-sm font-bold text-on-surface">Room</h3>
+                                <p className="text-xs text-on-surface-variant">Lights, weather and the TV.</p>
+                                <div className="flex flex-wrap items-center gap-2">{hueControl}{weatherControl}</div>
+                                {playerViewControl(true)}
+                              </section>
+                            )}
+                            <section aria-label="Layout" className={cn('space-y-1', isEncounterActive && 'border-t border-outline-variant/60 pt-3')}>
+                              <h3 className="text-sm font-bold text-on-surface">Layout</h3>
+                              <p className="text-xs text-on-surface-variant">How this tablet shows the roster.</p>
+                              {showNumberControl}
+                              {rowButtonControls}
+                            </section>
+                          </div>
+                        </details>
+                      </>
+                    );
+                  })();
+
   return (
     <>
     <AnimatePresence mode="wait">
@@ -647,8 +956,20 @@ export const MainContent: React.FC<MainContentProps> = ({
           {activeTab === 'encounters' && currentEncounterId && (
             <>
             <div className="space-y-3">
-              <div className="flex items-center justify-between mb-3 gap-2 sm:gap-4 flex-wrap">
-                <div className="flex items-center gap-3">
+              <div className={cn('flex items-center justify-between gap-2 flex-wrap', isEncounterActive ? 'mb-0' : 'mb-3 sm:gap-4')}>
+                <div className="flex min-w-0 items-center gap-3">
+                  {isEncounterActive && showWaves && (
+                    <details className="relative" data-waves-menu>
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl border border-outline-variant px-3 text-sm font-semibold text-on-surface-variant hover:text-on-surface [&::-webkit-details-marker]:hidden">
+                        <EyeOff className="size-4" aria-hidden="true" />
+                        Waves{hiddenMonsterCount > 0 && <span className="text-on-surface"> · {hiddenMonsterCount} hidden</span>}
+                      </summary>
+                      <div className="absolute left-0 z-40 mt-1 w-[26rem] max-w-[calc(100vw-2rem)] space-y-2 rounded-xl border border-outline-variant bg-surface-container-highest p-3 shadow-2xl">
+                        <p className="text-xs text-on-surface-variant">Hidden monsters stay off the TV until you reveal their wave.</p>
+                        <div className="flex flex-col gap-2">{wavesList}</div>
+                      </div>
+                    </details>
+                  )}
                   {!isEncounterActive && (
                     <button
                       onClick={() => { setActiveTab('encounters'); handleNewEncounter(); }}
@@ -659,6 +980,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                       <Plus className="w-5 h-5" />
                     </button>
                   )}
+                  {!isEncounterActive && <>
                   <button
                     onClick={() => setActiveTab('encounters')}
                     title="Back to Encounters"
@@ -676,13 +998,15 @@ export const MainContent: React.FC<MainContentProps> = ({
                   >
                     <ExternalLink className="w-5 h-5" />
                   </button>
-                  {!isEncounterActive && <p className="text-on-surface-variant text-sm">Round {currentRound}</p>}
+                  <p className="text-on-surface-variant text-sm">Round {currentRound}</p>
+                  </>}
                 </div>
-                <div className="flex gap-2 flex-wrap items-center">
+                <div className="flex gap-2 flex-wrap items-center justify-end">
+                  {isEncounterActive && toolbarContent}
                   {!isEncounterActive && (
                     <button
                       onClick={() => setIsInitiativeModalOpen(true)}
-                      className="px-3 py-2 bg-primary text-on-primary rounded-lg font-bold text-sm transition-colors flex items-center gap-1.5 shadow-lg shadow-primary/20"
+                      className="flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary transition-colors hover:bg-primary-container"
                     >
                       <Play className="w-4 h-4" />
                       Start
@@ -698,157 +1022,108 @@ export const MainContent: React.FC<MainContentProps> = ({
                       className={`grid min-h-11 min-w-11 place-items-center rounded-xl font-bold text-sm transition-colors ${
                         showToolbarOverflow
                           ? 'bg-surface-container-highest text-on-surface'
-                          : 'bg-surface-container-high hover:bg-surface-container-highest text-outline hover:text-on-surface'
+                          : 'bg-surface-container-high hover:bg-surface-container-highest text-on-surface-variant hover:text-on-surface'
                       }`}
                     >
                       <MoreHorizontal className="w-4 h-4" />
                     </button>
-                    {showToolbarOverflow && (
-                      <div className="absolute right-0 top-full mt-1.5 z-50 min-w-[200px] rounded-xl bg-surface-container-highest border border-outline-variant/15 shadow-2xl shadow-black/40 overflow-hidden py-1">
-                        <button
-                          onClick={() => { handleHealAll(); setShowToolbarOverflow(false); }}
-                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-emerald-400 hover:bg-surface-container transition-colors text-left"
+                    {showToolbarOverflow && (() => {
+                      const item = 'flex w-full min-h-11 items-center gap-3 px-4 text-left text-sm text-on-surface transition-colors hover:bg-surface-container';
+                      const icon = 'size-4 shrink-0 text-on-surface-variant';
+                      const hurt = combatants.filter(c => c.hp.current < c.hp.max).length;
+                      const conditioned = combatants.filter(c => c.conditions.length > 0 || c.concentratingOn).length;
+                      const close = () => setShowToolbarOverflow(false);
+                      return (
+                      <div className="absolute right-0 top-full z-50 mt-1.5 min-w-60 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-highest py-1 shadow-2xl">
+                        <ConfirmButton
+                          disabled={hurt === 0}
+                          onConfirm={() => { handleHealAll(); close(); }}
+                          confirmLabel={<><Heart className="size-4 shrink-0 text-emerald-400" aria-hidden="true" />Heal {hurt} to full? Tap again</>}
+                          armedClassName="bg-surface-container"
+                          className={cn(item, 'disabled:opacity-40')}
                         >
-                          <Heart className="w-4 h-4 shrink-0" />
-                          Heal All to Full
-                        </button>
+                          <Heart className={icon} aria-hidden="true" />
+                          Heal all to full
+                        </ConfirmButton>
                         {onRest && (
                           <>
-                            <button
-                              onClick={async () => { await onRest('short'); setShowToolbarOverflow(false); }}
-                              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-sky-400 hover:bg-surface-container transition-colors text-left"
-                            >
-                              <Coffee className="w-4 h-4 shrink-0" />
-                              Short Rest
+                            <button onClick={async () => { await onRest('short'); close(); }} className={item}>
+                              <Coffee className={icon} aria-hidden="true" />
+                              Short rest
                             </button>
-                            <button
-                              onClick={async () => { await onRest('long'); setShowToolbarOverflow(false); }}
-                              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-emerald-400 hover:bg-surface-container transition-colors text-left"
-                            >
-                              <Coffee className="w-4 h-4 shrink-0" />
-                              Long Rest
+                            <button onClick={async () => { await onRest('long'); close(); }} className={item}>
+                              <Coffee className={icon} aria-hidden="true" />
+                              Long rest
                             </button>
                           </>
                         )}
-                        <button
-                          onClick={() => { handleClearAllConditions(); setShowToolbarOverflow(false); }}
-                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-amber-400 hover:bg-surface-container transition-colors text-left"
+                        <ConfirmButton
+                          disabled={conditioned === 0}
+                          onConfirm={() => { handleClearAllConditions(); close(); }}
+                          confirmLabel={<><Tag className="size-4 shrink-0 text-red-300" aria-hidden="true" />Clear conditions on {conditioned}? Tap again</>}
+                          armedClassName="bg-surface-container"
+                          className={cn(item, 'disabled:opacity-40')}
                         >
-                          <Sparkles className="w-4 h-4 shrink-0" />
-                          Clear All Conditions
+                          <Tag className={icon} aria-hidden="true" />
+                          Clear all conditions
+                        </ConfirmButton>
+                        <div className="my-1 h-px bg-outline-variant/40" />
+                        <button onClick={() => { setIsEncounterCreatorOpen(true); close(); }} className={item}>
+                          <Edit2 className={icon} aria-hidden="true" />
+                          Edit encounter
                         </button>
-                        <div className="h-px bg-outline-variant/10 my-1" />
-                        <button
-                          onClick={() => { setIsEncounterCreatorOpen(true); setShowToolbarOverflow(false); }}
-                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-on-surface hover:bg-surface-container transition-colors text-left"
-                        >
-                          <Edit2 className="w-4 h-4 shrink-0" />
-                          Edit Encounter
-                        </button>
-                        <div className="h-px bg-outline-variant/10 my-1" />
-                        {optionalFeatures.playerViewTools && <button
-                          onClick={() => { window.open(`${window.location.origin}/player/${currentEncounterId}`, '_blank'); setShowToolbarOverflow(false); }}
-                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-amber-400 hover:bg-surface-container transition-colors text-left"
-                        >
-                          <Monitor className="w-4 h-4 shrink-0" />
-                          Player View
-                        </button>}
-                        {optionalFeatures.soundpad && <button
-                          onClick={() => { setIsSoundpadOpen(true); setShowToolbarOverflow(false); }}
-                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-pink-400 hover:bg-surface-container transition-colors text-left"
-                        >
-                          <Music className="w-4 h-4 shrink-0" />
-                          Soundpad
-                        </button>}
-                        {optionalFeatures.combatLog && optionalFeatures.playerViewTools && <button
-                          onClick={() => { onToggleLogToPlayers(); setShowToolbarOverflow(false); }}
-                          className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-surface-container transition-colors text-left ${showLogToPlayers ? 'text-primary' : 'text-on-surface'}`}
-                        >
-                          <div className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${showLogToPlayers ? 'bg-primary border-primary' : 'border-outline/50'}`}>
-                            {showLogToPlayers && <span className="text-[10px] font-black text-on-primary leading-none">✓</span>}
-                          </div>
-                          Log to Players
-                        </button>}
                         {isEncounterActive && (
-                          <>
-                            <div className="h-px bg-outline-variant/10 my-1" />
-                            <button
-                              onClick={() => { setIsInitiativeModalOpen(true); setShowToolbarOverflow(false); }}
-                              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-on-surface hover:bg-surface-container transition-colors text-left"
-                            >
-                              <Users className="w-4 h-4 shrink-0" />
-                              Re-roll Initiative
-                            </button>
-                          </>
+                          <button onClick={() => { setIsInitiativeModalOpen(true); close(); }} className={item}>
+                            <Users className={icon} aria-hidden="true" />
+                            Re-roll initiative…
+                          </button>
                         )}
-                        <div className="h-px bg-outline-variant/10 my-1" />
-                        <button
-                          onClick={() => { setIsSaveEncounterModalOpen(true); setShowToolbarOverflow(false); }}
-                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-on-surface hover:bg-surface-container transition-colors text-left"
-                        >
-                          <Save className="w-4 h-4 shrink-0" />
-                          Save Encounter
+                        <button onClick={() => { setIsSaveEncounterModalOpen(true); close(); }} className={item}>
+                          <Save className={icon} aria-hidden="true" />
+                          Save encounter
                         </button>
+                        <div className="my-1 h-px bg-outline-variant/40" />
+                        {optionalFeatures.playerViewTools && (
+                          <button onClick={() => { window.open(`${window.location.origin}/player/${currentEncounterId}`, '_blank', 'noopener'); close(); }} className={item}>
+                            <Monitor className={icon} aria-hidden="true" />
+                            Open player view
+                          </button>
+                        )}
+                        {optionalFeatures.soundpad && (
+                          <button onClick={() => { setIsSoundpadOpen(true); close(); }} className={item}>
+                            <Music className={icon} aria-hidden="true" />
+                            Soundpad
+                          </button>
+                        )}
+                        {optionalFeatures.combatLog && optionalFeatures.playerViewTools && (
+                          <button role="menuitemcheckbox" aria-checked={showLogToPlayers} onClick={() => { onToggleLogToPlayers(); close(); }} className={item}>
+                            <span className={cn('grid size-4 shrink-0 place-items-center rounded border-2 transition-colors', showLogToPlayers ? 'border-primary bg-primary text-on-primary' : 'border-outline')}>
+                              {showLogToPlayers && <Check className="size-3" strokeWidth={3} aria-hidden="true" />}
+                            </span>
+                            Show combat log to players
+                          </button>
+                        )}
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
 
                   {isEncounterActive && (
                     <button
                       onClick={() => setIsEndConfirmOpen(true)}
-                      className="min-h-11 px-3 bg-red-600 hover:bg-red-500 text-white rounded-xl font-bold text-sm transition-colors flex items-center gap-1.5"
+                      className="flex min-h-11 items-center gap-1.5 rounded-xl border border-red-400/40 px-3 text-sm font-semibold text-red-300 transition-colors hover:bg-red-400/10"
                     >
-                      <Square className="w-4 h-4 fill-current" />
-                      End
+                      <Square className="size-3.5 fill-current" aria-hidden="true" />
+                      End combat
                     </button>
                   )}
                 </div>
               </div>
 
-              {combatants.some(c => c.type === 'monster') && (
-                new Set(combatants.filter(c => c.type === 'monster').map(c => c.waveId ?? 'default')).size > 1
-                || combatants.some(c => c.type === 'monster' && c.hidden)
-              ) && (
-                <div className="flex items-center gap-3 flex-wrap rounded-lg border border-amber-400/20 bg-amber-400/5 px-3 py-2">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-amber-300">NPC waves</span>
-                  {(() => {
-                    const rawWaves = currentEncounter?.waves ?? [];
-                    const evaluatedWaves = evaluateWaveAvailability(rawWaves, combatants, currentRound);
-                    return Array.from(new Set(combatants.filter(c => c.type === 'monster').map(c => c.waveId ?? 'default'))).map(waveId => {
-                      const members = combatants.filter(c => c.type === 'monster' && (c.waveId ?? 'default') === waveId);
-                      const hiddenCount = members.filter(c => c.hidden).length;
-                      const livingCount = members.filter(c => c.hp.current > 0).length;
-                      const status = livingCount === 0
-                        ? 'Defeated'
-                        : hiddenCount === members.length
-                          ? 'Hidden'
-                          : hiddenCount === 0
-                            ? 'Revealed'
-                            : 'Partially revealed';
-                      const waveData = evaluatedWaves.find(w => w.id === waveId);
-                      const isAvailable = hiddenCount > 0 && waveData?.available === true;
-                      return (
-                        <div key={waveId} className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs text-on-surface">{waveId === 'default' ? 'Unassigned monsters' : waveId} <span className="text-on-surface-variant">· {status}</span></span>
-                          {isAvailable && (
-                            <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider">● Available</span>
-                          )}
-                          <button
-                            aria-label={`Reveal ${waveId}`}
-                            disabled={changingWave !== null || hiddenCount === 0}
-                            onClick={() => changeWaveVisibility(waveId, false)}
-                            className="rounded-md bg-amber-400/20 border border-amber-300/30 px-2 py-1 text-xs font-bold text-amber-200 hover:bg-amber-400/30 disabled:opacity-40 disabled:cursor-not-allowed"
-                          >Reveal</button>
-                          <button
-                            aria-label={`Conceal ${waveId}`}
-                            disabled={changingWave !== null || hiddenCount === members.length}
-                            onClick={() => changeWaveVisibility(waveId, true)}
-                            className="rounded-md border border-outline/30 px-2 py-1 text-xs font-bold text-on-surface hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed"
-                          >Conceal</button>
-                        </div>
-                      );
-                    });
-                  })()}
+              {!isEncounterActive && showWaves && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-outline-variant bg-surface-container-low px-3 py-2">
+                  <span className="text-xs font-bold text-on-surface-variant">Waves</span>
+                  {wavesList}
                 </div>
               )}
 
@@ -865,7 +1140,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                     }}
                   >
                     <span className="text-[10px] font-black uppercase tracking-widest text-amber-400/80">DM Notes</span>
-                    <span className="text-outline text-xs">{dmNotesOpen ? '▲' : '▼'}</span>
+                    {dmNotesOpen ? <ChevronUp className="size-4 text-on-surface-variant" aria-hidden="true" /> : <ChevronDown className="size-4 text-on-surface-variant" aria-hidden="true" />}
                   </button>
                   {dmNotesOpen && (
                     <div className="px-4 pb-3">
@@ -909,206 +1184,10 @@ export const MainContent: React.FC<MainContentProps> = ({
               })()}
 
               <div className="space-y-2">
-                <div className="flex items-center justify-end gap-2 sm:gap-4 flex-wrap">
+                {!isEncounterActive && <div className="flex items-center justify-end gap-2 sm:gap-4 flex-wrap">
                   {!isEncounterActive && <ParticipantControls key={`participants-${currentEncounterId ?? 'unsaved'}`} players={players} combatants={combatants} onAddPlayer={handleAddPlayerToEncounter} onAddMonsters={() => setIsAddMonsterOpen(true)} />}
-                  {(() => {
-                    const hueControl = (currentEncounterId && <HueEncounterControl
-                    key={currentEncounterId}
-                    enabled={hueEnabled ?? false}
-                    preset={currentEncounter?.huePreset}
-                    onPresetChange={currentEncounterId && onUpdateEncounter
-                      ? preset => onUpdateEncounter(currentEncounterId, { huePreset: preset })
-                      : undefined}
-                  />);
-                    const weatherControl = (currentEncounterId && onUpdateEncounter && currentEncounter && <label className="flex items-center gap-2 rounded-lg border border-outline/25 px-3 py-2 text-xs font-bold text-outline hover:text-on-surface">
-                    <CloudRain className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Weather</span>
-                    <select
-                      aria-label="Weather"
-                      value={currentEncounter.weather ?? 'none'}
-                      onChange={e => onUpdateEncounter(currentEncounterId, { weather: e.target.value as Encounter['weather'] })}
-                      className="max-w-24 bg-transparent text-xs font-bold text-on-surface outline-none"
-                    >
-                      <option value="none">None</option>
-                      <option value="snow">Snow</option>
-                      <option value="rain">Rain</option>
-                      <option value="storm">Storm</option>
-                      <option value="ash">Ash</option>
-                      <option value="fog">Fog</option>
-                      <option value="motes">Motes</option>
-                      <option value="leaves">Leaves</option>
-                      <option value="sand">Sand</option>
-                    </select>
-                  </label>);
-                    const playerViewControl = (currentEncounterId && onUpdateEncounter && <details className="relative">
-                    <summary className="cursor-pointer rounded-lg border border-outline/25 px-3 py-2 text-xs font-bold text-outline hover:text-on-surface">Player view</summary>
-                    <div className="absolute right-0 z-30 mt-1 w-72 space-y-2 rounded-xl border border-outline/20 bg-surface-container-highest p-3 shadow-xl">
-                      {/* Preset buttons */}
-                      <div className="space-y-1">
-                        <p className="text-[10px] font-black uppercase text-outline/60 tracking-wider">Preset</p>
-                        <div className="grid grid-cols-4 gap-1">
-                          {(['tactical', 'cinematic', 'mystery', 'boss'] as PlayerViewPreset[]).map(preset => (
-                            <button
-                              key={preset}
-                              type="button"
-                              onClick={() => onUpdateEncounter(currentEncounterId, { playerViewSettings: applyPreset(preset, currentEncounter?.playerViewSettings?.spotlight) })}
-                              className="py-1 text-[10px] font-bold uppercase tracking-wide rounded border border-outline/15 bg-surface-container hover:bg-primary/10 hover:border-primary/30 hover:text-primary text-outline transition-all"
-                            >
-                              {preset}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      {/* Spotlight */}
-                      <div className="space-y-1 border-t border-outline/10 pt-2">
-                        <p className="text-[10px] font-black uppercase text-outline/60 tracking-wider">Spotlight</p>
-                        <select
-                          value={currentEncounter?.playerViewSettings?.spotlight?.combatantId ?? ''}
-                          onChange={e => {
-                            const settings = currentEncounter?.playerViewSettings ?? DEFAULT_PLAYER_VIEW_SETTINGS;
-                            const id = e.target.value;
-                            onUpdateEncounter(currentEncounterId, { playerViewSettings: { ...settings, spotlight: id ? { combatantId: id } : undefined } });
-                          }}
-                          className="w-full rounded bg-surface-container px-2 py-1 text-xs"
-                        >
-                          <option value="">None</option>
-                          {combatants.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                        </select>
-                      </div>
-                      {(['party', 'monsters', 'bosses'] as const).map(role => {
-                        const settings = currentEncounter?.playerViewSettings ?? DEFAULT_PLAYER_VIEW_SETTINGS;
-                        const disclosure = settings[role];
-                        return <div key={role} className="space-y-1 border-b border-outline/10 pb-2 last:border-0"><p className="text-[10px] font-black uppercase text-primary">{role}</p><div className="flex gap-2 text-[10px]">{(['showName', 'showAc', 'showConditions'] as const).map(key => <label key={key}><input type="checkbox" checked={disclosure[key]} onChange={e => onUpdateEncounter(currentEncounterId, { playerViewSettings: { ...settings, [role]: { ...disclosure, [key]: e.target.checked } } })} /> {key.replace('show', '')}</label>)}</div><select value={disclosure.hpMode} onChange={e => onUpdateEncounter(currentEncounterId, { playerViewSettings: { ...settings, [role]: { ...disclosure, hpMode: e.target.value as typeof disclosure.hpMode } } })} className="w-full rounded bg-surface-container px-2 py-1 text-xs"><option value="hidden">HP hidden</option><option value="banded">HP banded</option><option value="exact">HP exact</option></select></div>;
-                      })}
-                      <div className="flex gap-2 text-[10px]"><label><input type="checkbox" checked={(currentEncounter?.playerViewSettings ?? DEFAULT_PLAYER_VIEW_SETTINGS).showInitiativeOrder} onChange={e => { const settings = currentEncounter?.playerViewSettings ?? DEFAULT_PLAYER_VIEW_SETTINGS; onUpdateEncounter(currentEncounterId, { playerViewSettings: { ...settings, showInitiativeOrder: e.target.checked } }); }} /> Initiative</label><label><input type="checkbox" checked={(currentEncounter?.playerViewSettings ?? DEFAULT_PLAYER_VIEW_SETTINGS).showRoundTurnBanner} onChange={e => { const settings = currentEncounter?.playerViewSettings ?? DEFAULT_PLAYER_VIEW_SETTINGS; onUpdateEncounter(currentEncounterId, { playerViewSettings: { ...settings, showRoundTurnBanner: e.target.checked } }); }} /> Round banner</label></div>
-                      <select value={(currentEncounter?.playerViewSettings ?? DEFAULT_PLAYER_VIEW_SETTINGS).defeatedCombatants} onChange={e => { const settings = currentEncounter?.playerViewSettings ?? DEFAULT_PLAYER_VIEW_SETTINGS; onUpdateEncounter(currentEncounterId, { playerViewSettings: { ...settings, defeatedCombatants: e.target.value as 'dim' | 'hide' } }); }} className="w-full rounded bg-surface-container px-2 py-1 text-xs"><option value="dim">Dim defeated</option><option value="hide">Hide defeated</option></select>
-                      {/* Copyable join URL */}
-                      <div className="space-y-1 border-t border-outline/10 pt-2">
-                        <p className="text-[10px] font-black uppercase text-outline/60 tracking-wider">Join URL</p>
-                        <button
-                          type="button"
-                          onClick={() => navigator.clipboard.writeText(`${window.location.origin}/player/${currentEncounterId}`)}
-                          className="w-full truncate text-left text-[10px] text-outline/70 hover:text-primary bg-surface-container rounded px-2 py-1.5 transition-colors font-mono"
-                          title="Click to copy player view URL"
-                        >
-                          /player/{currentEncounterId}
-                        </button>
-                      </div>
-                    </div>
-                  </details>);
-                    const showNumberControl = (
-                      <label className="flex min-h-11 cursor-pointer select-none items-center gap-2 text-sm font-semibold text-on-surface-variant hover:text-on-surface">
-                        <input type="checkbox" checked={showOrderInName} onChange={e => toggleOrderInName(e.target.checked)} className="size-4 accent-[var(--color-primary)]" />
-                        Show turn number in names
-                      </label>
-                    );
-                    const rowButtonControls = (
-                      <fieldset className="space-y-0.5">
-                        <legend className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">Buttons on each row</legend>
-                        {([
-                          { id: 'conditions', title: 'Conditions' },
-                          { id: 'damage', title: 'Damage' },
-                          { id: 'heal', title: 'Heal' },
-                        ] as { id: InlineAction; title: string }[]).map(({ id, title }) => (
-                          <label key={id} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-on-surface">
-                            <input type="checkbox" checked={visibleInlineActions.has(id)} onChange={() => toggleInlineAction(id)} className="size-4 accent-[var(--color-primary)]" />
-                            {title}
-                          </label>
-                        ))}
-                      </fieldset>
-                    );
-                    return (
-                      <>
-                        {!isEncounterActive && <>{hueControl}{currentEncounterId && onUpdateEncounter && currentEncounter && <details className="relative">
-                    <summary className="cursor-pointer rounded-lg border border-outline/25 px-3 py-2 text-xs font-bold text-outline hover:text-on-surface">Scene start</summary>
-                    <div className="absolute right-0 z-30 mt-1 w-60 space-y-2 rounded-xl border border-outline/20 bg-surface-container-highest p-3 shadow-xl">
-                      <p className="text-[10px] font-black uppercase text-outline/60 tracking-wider">Auto-apply on combat start</p>
-                      {([
-                        ['applyBackground', 'Background image', !!currentEncounter.backgroundImage],
-                        ['applyMusic', 'Music URL', !!currentEncounter.musicUrl],
-                        ['applyHuePreset', 'Hue preset', !!currentEncounter.huePreset],
-                        ['applyPlayerView', 'Player view settings', !!currentEncounter.playerViewSettings],
-                        ['applyWeather', 'Weather', !!currentEncounter.weather && currentEncounter.weather !== 'none'],
-                      ] as [keyof SceneStartConfig, string, boolean][]).map(([key, label, hasValue]) => {
-                        const config = normalizeSceneStartConfig(currentEncounter.sceneStart);
-                        return (
-                          <label key={key} className={cn('flex items-center gap-2 text-xs cursor-pointer', !hasValue && 'opacity-40 cursor-not-allowed')}>
-                            <input
-                              type="checkbox"
-                              disabled={!hasValue}
-                              checked={config[key]}
-                              onChange={e => {
-                                const next: SceneStartConfig = { ...normalizeSceneStartConfig(currentEncounter.sceneStart), [key]: e.target.checked };
-                                onUpdateEncounter(currentEncounterId!, { sceneStart: next });
-                              }}
-                            />
-                            <span className={hasValue ? 'text-on-surface' : 'text-outline'}>{label}</span>
-                            {!hasValue && <span className="text-[10px] text-outline/50 ml-auto">not set</span>}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </details>}{weatherControl}{playerViewControl}</>}
-                        <div className="sm:hidden">{isEncounterActive && (handleUndo || handleRedo) && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={handleUndo}
-                        disabled={!canUndo}
-                        title="Undo last HP change"
-                        className="p-1.5 rounded-lg border border-outline/20 text-outline disabled:opacity-25 hover:text-on-surface hover:border-outline/40 transition-colors disabled:cursor-not-allowed"
-                      >
-                        <Undo2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={handleRedo}
-                        disabled={!canRedo}
-                        title="Redo"
-                        className="p-1.5 rounded-lg border border-outline/20 text-outline disabled:opacity-25 hover:text-on-surface hover:border-outline/40 transition-colors disabled:cursor-not-allowed"
-                      >
-                        <Redo2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}</div>
-                        <button
-                    onClick={() => {
-                      const next = !multiSelectMode;
-                      setMultiSelectMode(next);
-                      if (!next) setSelectedCombatantIds(new Set());
-                    }}
-                    aria-pressed={multiSelectMode}
-                    className={`flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-colors ${
-                      multiSelectMode
-                        ? 'bg-primary/15 border-primary/50 text-primary'
-                        : 'border-outline-variant text-on-surface-variant hover:text-on-surface'
-                    }`}
-                  >
-                    {multiSelectMode ? 'Cancel selection' : 'Select several'}
-                  </button>
-                  {multiSelectMode && handleDeleteCombatant && <button
-                    disabled={!combatants.some(c => selectedCombatantIds.has(c.id))}
-                    onClick={() => {
-                      const ids = combatants.filter(c => selectedCombatantIds.has(c.id)).map(c => c.id);
-                      if (!confirm(`Remove ${ids.length} selected participants from this encounter? Library entries will be kept.`)) return;
-                      handleDeleteCombatant(ids);
-                      clearMultiSelect();
-                    }}
-                    className="flex items-center gap-1.5 rounded-lg border border-red-400/30 px-3 py-2 text-xs font-bold text-red-400 hover:bg-red-400/10 disabled:opacity-40"
-                  ><Trash2 className="h-4 w-4" /> Remove selected ({combatants.filter(c => selectedCombatantIds.has(c.id)).length})</button>}
-                        <details className="relative" data-table-menu>
-                          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-outline-variant px-3 text-sm font-semibold text-on-surface-variant hover:text-on-surface [&::-webkit-details-marker]:hidden">
-                            <SlidersHorizontal className="size-4" aria-hidden="true" />
-                            {isEncounterActive ? 'Table' : 'Display'}
-                          </summary>
-                          <div className="absolute right-0 z-40 mt-1 w-80 max-w-[calc(100vw-2rem)] space-y-3 rounded-xl border border-outline-variant bg-surface-container-highest p-3 shadow-2xl">
-                            {isEncounterActive && <div className="flex flex-wrap items-center gap-2">{hueControl}{weatherControl}{playerViewControl}</div>}
-                            {showNumberControl}
-                            {rowButtonControls}
-                          </div>
-                        </details>
-                      </>
-                    );
-                  })()}
-                </div>
+                  {!isEncounterActive && toolbarContent}
+                </div>}
                 {(() => {
                   const roundNote = encounterNotes?.rounds.find(r => r.round === currentRound);
                   const note = roundNote?.text ?? '';
@@ -1123,7 +1202,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                         type="button"
                         aria-expanded={roundCueOpen}
                         onClick={() => setRoundCueOpen(open => !open)}
-                        className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-bold text-amber-200 hover:bg-amber-500/10"
+                        className="flex min-h-11 w-full items-center justify-between px-3 text-left text-xs font-bold text-amber-200 hover:bg-amber-500/10"
                       >
                         <span>Round {currentRound} cues</span>
                         <span>{roundCueOpen ? 'Hide' : 'Show'}</span>
@@ -1133,7 +1212,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                       <div className="px-3 py-2 rounded-lg bg-sky-500/5 border border-sky-400/30 flex items-start gap-2">
                         <span className="text-sky-300 text-xs font-bold shrink-0">R{currentRound} · Readout</span>
                         <p className="flex-1 text-xs text-on-surface leading-relaxed whitespace-pre-wrap">{roundNote.readout}</p>
-                        <button onClick={() => onSwitchSidebarToNotes?.()} className="text-xs text-sky-300 hover:text-on-surface shrink-0">edit</button>
+                        <button onClick={() => onSwitchSidebarToNotes?.()} className="-my-2 min-h-11 shrink-0 rounded-lg px-2 text-xs font-semibold text-sky-300 hover:text-on-surface">Edit</button>
                       </div>
                     )}
                     {note.trim() && (
@@ -1157,9 +1236,9 @@ export const MainContent: React.FC<MainContentProps> = ({
                       </span>
                       <button
                         onClick={() => onSwitchSidebarToNotes?.()}
-                        className="text-xs text-outline/50 hover:text-on-surface transition-colors shrink-0"
+                        className="-my-2 min-h-11 shrink-0 rounded-lg px-2 text-xs font-semibold text-on-surface-variant transition-colors hover:text-on-surface"
                       >
-                        edit
+                        Edit
                       </button>
                     </div>
                     )}
@@ -1250,7 +1329,7 @@ export const MainContent: React.FC<MainContentProps> = ({
               </div>
               {optionalFeatures.combatLog && showLog && combatLog && (
                 <div className="mt-4 p-4 bg-surface-container-low rounded-2xl border border-white/5">
-                  <h4 className="text-[10px] uppercase font-bold text-outline mb-3 tracking-widest">Combat Log</h4>
+                  <h4 className="text-[10px] uppercase font-bold text-on-surface-variant mb-3 tracking-widest">Combat Log</h4>
                   <CombatLog entries={combatLog} />
                 </div>
               )}
@@ -1445,7 +1524,7 @@ export const MainContent: React.FC<MainContentProps> = ({
               </header>
 
               <section className="space-y-3" aria-labelledby="table-settings-heading">
-                <h3 id="table-settings-heading" className="text-[10px] font-black uppercase tracking-widest text-outline">Your table</h3>
+                <h3 id="table-settings-heading" className="text-[10px] font-black uppercase tracking-widest text-on-surface-variant">Your table</h3>
                 <div className="space-y-3">
                   {onToggleFeature && <FeaturesSettings features={optionalFeatures} onChange={onToggleFeature} />}
                   {currentUser && onLogout && <UsersSettings currentUser={currentUser} onLogout={onLogout} />}
@@ -1453,7 +1532,7 @@ export const MainContent: React.FC<MainContentProps> = ({
               </section>
 
               <section className="space-y-3" aria-labelledby="connections-heading">
-                <h3 id="connections-heading" className="text-[10px] font-black uppercase tracking-widest text-outline">Connections</h3>
+                <h3 id="connections-heading" className="text-[10px] font-black uppercase tracking-widest text-on-surface-variant">Connections</h3>
                 <div className="space-y-3">
                   <details className="rounded-2xl border border-amber-400/20 bg-surface-container-low overflow-hidden shadow-[inset_3px_0_0_0_rgba(251,191,36,0.65)]">
                     <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-3 px-5 py-4">
@@ -1487,7 +1566,7 @@ export const MainContent: React.FC<MainContentProps> = ({
               </section>
 
               <section className="space-y-3" aria-labelledby="system-heading">
-                <h3 id="system-heading" className="text-[10px] font-black uppercase tracking-widest text-outline">System</h3>
+                <h3 id="system-heading" className="text-[10px] font-black uppercase tracking-widest text-on-surface-variant">System</h3>
                 <div className="grid grid-cols-1 items-start gap-3 @[54rem]/settings:grid-cols-2 [&>*]:min-w-0">
                   <div className="rounded-2xl border border-outline-variant/20 bg-surface-container-low p-4">
                     <SpatialSettingsPanel
@@ -1586,13 +1665,13 @@ export const MainContent: React.FC<MainContentProps> = ({
               </div>
               <div>
                 <h2 className="text-lg font-headline font-bold text-on-surface">End Combat?</h2>
-                <p className="text-sm text-outline mt-1">This ends initiative and opens the encounter results. Turn order and round count will reset.</p>
+                <p className="text-sm text-on-surface-variant mt-1">This ends initiative and opens the encounter results. Turn order and round count will reset.</p>
               </div>
             </div>
             <div className="flex gap-3">
               <button
                 onClick={() => setIsEndConfirmOpen(false)}
-                className="flex-1 py-2.5 rounded-xl border border-outline-variant/30 text-outline font-bold text-sm hover:bg-surface-container-high transition-colors"
+                className="flex-1 py-2.5 rounded-xl border border-outline-variant/30 text-on-surface-variant font-bold text-sm hover:bg-surface-container-high transition-colors"
               >
                 Cancel
               </button>

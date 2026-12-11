@@ -733,26 +733,23 @@ export default function App() {
             {compactNavigation}
             <button
               onClick={() => navigate('/encounters')}
-              className="hidden p-2 rounded-lg text-outline hover:text-on-surface hover:bg-white/5 transition-colors shrink-0 lg:block"
-              title="Back to encounters"
+              className="hidden min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-on-surface-variant transition-colors hover:bg-white/5 hover:text-on-surface lg:grid"
+              title="Back to encounters (combat keeps running)"
+              aria-label="Back to encounters"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
-              <button
-                onClick={() => navigate('/encounters')}
-                className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-3 transition-colors hover:bg-surface-container-high"
-                title="Go to active encounter"
-              >
+              <div className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-3" aria-label={`Round ${currentRound}`}>
                 <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">Round</span>
                 <span className="font-headline text-lg font-black tabular-nums leading-none text-primary">{currentRound}</span>
-              </button>
+              </div>
               {sortedCombatants.length > 0 && (
                 <span className="hidden shrink-0 text-xs font-semibold tabular-nums text-on-surface-variant xl:inline" title="Turn in this round">
                   Turn {Math.min(currentTurnIndex + 1, sortedCombatants.length)} of {sortedCombatants.length}
                 </span>
               )}
-              <span className="min-w-0 shrink-[3] truncate font-headline text-base font-bold text-on-surface">
+              <span className="hidden min-w-0 shrink-[3] truncate font-headline text-base font-bold text-on-surface xl:inline">
                 {activeCombatant ? (displayNames.get(activeCombatant.id) ?? activeCombatant.name) : encounterName}
               </span>
               {(() => {
@@ -763,12 +760,18 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => document.querySelector(`[data-combatant-id="${CSS.escape(first.id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
-                    className="flex min-h-11 min-w-0 max-w-56 shrink-0 items-center gap-1.5 rounded-xl border border-red-400/50 bg-red-400/15 px-3 text-xs font-bold text-red-200 hover:bg-red-400/25"
-                    title="Show the dying character"
+                    className="flex min-h-11 min-w-0 max-w-72 shrink items-center gap-1.5 rounded-xl border border-red-400/50 bg-red-400/15 px-3 text-xs font-bold text-red-200 hover:bg-red-400/25"
+                    title="Dying: tap to show the row"
                   >
                     <HeartCrack className="size-4 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{dying.length === 1 ? `${displayNames.get(first.id) ?? first.name} dying` : `${dying.length} dying`}</span>
-                    {dying.length === 1 && <span className="hidden tabular-nums text-red-200/80 xl:inline">{first.deathSaves!.successes} saved · {first.deathSaves!.failures} failed</span>}
+                    <span className="truncate">{dying.length === 1 ? <>{displayNames.get(first.id) ?? first.name}<span className="hidden xl:inline"> is dying</span></> : `${dying.length} dying`}</span>
+                    {dying.length === 1 && (
+                      <span className="flex shrink-0 items-center gap-1" role="img" aria-label={`${first.deathSaves!.successes} saved, ${first.deathSaves!.failures} failed`}>
+                        {[0, 1, 2].map(i => <span key={`s${i}`} className={cn('size-2 rounded-full border border-emerald-400', i < first.deathSaves!.successes && 'bg-emerald-400')} />)}
+                        <span className="w-1" />
+                        {[0, 1, 2].map(i => <span key={`f${i}`} className={cn('size-2 rounded-full border border-red-400', i < first.deathSaves!.failures && 'bg-red-400')} />)}
+                      </span>
+                    )}
                   </button>
                 );
               })()}
@@ -812,15 +815,16 @@ export default function App() {
               </button> */}
 
               {/* Keyboard shortcuts — hover to reveal */}
-              <div className="relative group hidden lg:block">
-                <button className="p-2 rounded-lg text-outline hover:text-on-surface hover:bg-white/5 transition-colors" title="Keyboard shortcuts">
+              {/* Keyboard legend: only where a keyboard is likely (fine pointer), opens on hover or focus */}
+              <div className="relative group hidden lg:pointer-fine:block">
+                <button className="grid min-h-11 min-w-11 place-items-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-white/5 transition-colors" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">
                   <Keyboard className="w-4 h-4" />
                 </button>
-                <div className="absolute top-full right-0 mt-1 bg-black/80 backdrop-blur-sm border border-white/20 rounded-xl px-3 py-2 space-y-1 shadow-lg z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="absolute top-full right-0 mt-1 bg-surface-container-highest border border-outline-variant rounded-xl px-3 py-2 space-y-1 shadow-2xl z-50 pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                   {HOTKEYS.map(({ key, label }) => (
                     <div key={key} className="flex items-center gap-2">
-                      <kbd className="text-[10px] font-mono font-bold text-white/80 bg-white/15 border border-white/30 rounded px-1.5 py-0.5 leading-none min-w-[40px] text-center">{key}</kbd>
-                      <span className="text-[10px] text-white/70 font-medium whitespace-nowrap">{label}</span>
+                      <kbd className="text-xs font-mono font-bold text-on-surface bg-surface-container border border-outline-variant rounded px-1.5 py-0.5 leading-none min-w-[40px] text-center">{key}</kbd>
+                      <span className="text-xs text-on-surface-variant font-medium whitespace-nowrap">{label}</span>
                     </div>
                   ))}
                 </div>
@@ -839,11 +843,12 @@ export default function App() {
               </button>
               <button
                 onClick={() => setIsAddEnemyModalOpen(true)}
-                className="hidden sm:flex min-h-11 items-center gap-1.5 px-3 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-bold text-sm transition-colors border border-white/8"
+                className="hidden sm:flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-3 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-bold text-sm transition-colors border border-white/8"
                 title="Add enemy to encounter"
+                aria-label="Add enemy to encounter"
               >
                 <UserPlus className="w-4 h-4" />
-                <span className="hidden sm:inline">Add</span>
+                <span className="hidden xl:inline">Add</span>
               </button>
               <button
                 onClick={handlePrevTurn}
@@ -882,7 +887,7 @@ export default function App() {
         <div className="flex-1 flex overflow-hidden relative z-10">
           <div className={cn(
             "flex-1 overflow-y-auto custom-scrollbar",
-            isEncounterActive ? "p-2 lg:pb-8" : "p-3 md:p-6 xl:p-12",
+            isEncounterActive ? "p-2 pb-24" : "p-3 md:p-6 xl:p-12",
             !isPlayerView && "max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
           )}>
             <ErrorBoundary label="Main Content">
@@ -990,7 +995,7 @@ export default function App() {
       {!isPlayerView && (
         <ErrorBoundary label="Right Sidebar">
           <RightSidebar
-            selectedCombatant={selectedCombatant || null}
+            selectedCombatant={selectedCombatant || (isEncounterActive ? activeCombatant : null) || null}
             selectedDisplayName={displayNames.get(selectedCombatant?.id ?? '') ?? selectedCombatant?.name}
             setSelectedCombatantId={setSelectedCombatantId}
             isEncounterActive={isEncounterActive}
@@ -999,6 +1004,7 @@ export default function App() {
             setIsEditModalOpen={setIsEditModalOpen}
             setIsStatusModalOpen={setIsStatusModalOpen}
             setQuickActionCombatantId={setQuickActionCombatantId}
+            setQuickActionMode={setQuickActionMode}
             setIsQuickActionModalOpen={setIsQuickActionModalOpen}
             currentEncounterId={currentEncounterId}
             activeTab={activeTab}

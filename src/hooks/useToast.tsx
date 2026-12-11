@@ -1,18 +1,25 @@
 import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Info, X, XCircle, type LucideIcon } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface Toast {
   id: string;
   message: string;
   type: ToastType;
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
-  showToast: (message: string, type?: ToastType) => void;
+  showToast: (message: string, type?: ToastType, action?: ToastAction) => void;
   showSuccess: (message: string) => void;
   showError: (message: string) => void;
   showWarning: (message: string) => void;
@@ -31,25 +38,19 @@ const AUTO_DISMISS_MS: Record<ToastType, number> = {
   error: 7000,
 };
 
-const ICON: Record<ToastType, string> = {
-  success: '✓',
-  error: '✕',
-  warning: '⚠',
-  info: 'ℹ',
+const ICON: Record<ToastType, LucideIcon> = {
+  success: CheckCircle2,
+  error: XCircle,
+  warning: AlertTriangle,
+  info: Info,
 };
 
-const STYLE: Record<ToastType, string> = {
-  success: 'bg-green-900/90 border-green-500/40 text-green-100',
-  error:   'bg-red-900/90 border-red-500/40 text-red-100',
-  warning: 'bg-amber-900/90 border-amber-500/40 text-amber-100',
-  info:    'bg-blue-900/90 border-blue-500/40 text-blue-100',
-};
-
+// Dark surface for every toast; the icon carries the meaning (Fixed Meaning Rule).
 const ICON_STYLE: Record<ToastType, string> = {
-  success: 'text-green-400',
+  success: 'text-emerald-400',
   error:   'text-red-400',
   warning: 'text-amber-400',
-  info:    'text-blue-400',
+  info:    'text-on-surface-variant',
 };
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -62,10 +63,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     if (timer) { clearTimeout(timer); timers.current.delete(id); }
   }, []);
 
-  const showToast = useCallback((message: string, type: ToastType = 'info') => {
+  const showToast = useCallback((message: string, type: ToastType = 'info', action?: ToastAction) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    setToasts(prev => [...prev.slice(-4), { id, message, type }]); // max 5 at once
-    const timer = setTimeout(() => dismiss(id), AUTO_DISMISS_MS[type]);
+    setToasts(prev => [...prev.slice(-4), { id, message, type, action }]); // max 5 at once
+    // Toasts with an action stay a little longer so there is time to reach for Undo.
+    const timer = setTimeout(() => dismiss(id), AUTO_DISMISS_MS[type] + (action ? 2500 : 0));
     timers.current.set(id, timer);
   }, [dismiss]);
 
@@ -84,31 +86,37 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 // ── Container ─────────────────────────────────────────────────────────────────
 
 function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id: string) => void }) {
-  if (toasts.length === 0) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 pointer-events-none">
-      {toasts.map(toast => (
-        <div
-          key={toast.id}
-          className={cn(
-            'flex items-start gap-2.5 rounded-xl border px-4 py-3 shadow-xl backdrop-blur-md',
-            'pointer-events-auto max-w-sm text-sm',
-            STYLE[toast.type],
-          )}
-        >
-          <span className={cn('mt-0.5 shrink-0 font-bold text-xs', ICON_STYLE[toast.type])}>
-            {ICON[toast.type]}
-          </span>
-          <span className="flex-1 leading-snug">{toast.message}</span>
-          <button
-            onClick={() => onDismiss(toast.id)}
-            className="ml-1 shrink-0 opacity-50 hover:opacity-100 transition-opacity text-xs"
-            aria-label="Dismiss"
+    <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 pointer-events-none">
+      {toasts.map(toast => {
+        const Icon = ICON[toast.type];
+        return (
+          <div
+            key={toast.id}
+            className="pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-xl border border-outline-variant bg-surface-container-highest py-1 pl-4 pr-1 text-sm text-on-surface shadow-2xl"
           >
-            ✕
-          </button>
-        </div>
-      ))}
+            <Icon className={cn('size-4 shrink-0', ICON_STYLE[toast.type])} aria-hidden="true" />
+            <span className="flex-1 py-2 leading-snug">{toast.message}</span>
+            {toast.action && (
+              <button
+                type="button"
+                onClick={() => { toast.action!.onClick(); onDismiss(toast.id); }}
+                className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-bold text-primary hover:bg-primary/10"
+              >
+                {toast.action.label}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onDismiss(toast.id)}
+              className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-on-surface-variant hover:text-on-surface"
+              aria-label="Dismiss"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -119,4 +127,9 @@ export function useToast(): ToastContextValue {
   const ctx = useContext(ToastContext);
   if (!ctx) throw new Error('useToast must be used inside <ToastProvider>');
   return ctx;
+}
+
+/** Same as useToast, but returns null outside a provider (for components also rendered in isolation). */
+export function useOptionalToast(): ToastContextValue | null {
+  return useContext(ToastContext);
 }

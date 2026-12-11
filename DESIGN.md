@@ -238,7 +238,8 @@ Buttons are confident but compact. The primary button is solid neon pink.
 - **Primary:** A pink fill with dark pink-ink text, 700 weight at 0.875rem, 12px corners, and 10px × 16px padding. Hover uses `brightness-110` or the deep pink. Disabled sits at 40–50% opacity. It may carry the Pink Glow shadow.
 - **Secondary / toolbar:** A `surface-high` fill, light text, 8px corners, and a leading icon (for example "Add Players").
 - **Ghost:** Pink text with no fill, 4px corners, and tight padding. Hover adds a 10% pink wash. Use it for inline links such as "Edit" or "Add".
-- **Icon action:** A square button (about 36–44px) with 8px corners and a tinted fill and border. The tint follows the action's semantic color: red for damage, green for heal, violet for spells, pink for general DM actions.
+- **Icon action:** A square button (44px) with 8px corners and a tinted fill and border. The tint follows the action's semantic color: red for damage, green for heal, violet for spells, pink for general DM actions. Damage and Heal are always tinted, never solid, so Next stays the only solid fill on a combat screen.
+- **Confirm (two-tap):** Anything that can't be taken back at the table (revealing to the TV, a lethal death save, healing everyone, clearing every condition, removing a combatant) uses `ConfirmButton`: the first tap re-labels the button with the consequence ("Show 3 on the TV?", "Confirm death"), the second tap acts, and it disarms after four seconds or on blur. No popup dialogs for these.
 
 ### Inputs
 Inputs are quiet wells. They use a `surface-high` (or `surface-low` for search) fill, a ghost 10% white border, 8px corners, 8px × 12px padding, and 0.875rem text. Focus turns the border pink at 50–60% with no outline glow. Search fields carry a leading icon inset (`pl-9`).
@@ -247,14 +248,14 @@ Inputs are quiet wells. They use a `surface-high` (or `surface-low` for search) 
 The row is the heart of the console: a card with 16px corners and a full one-pixel border, never a colored stripe down one side. From left to right:
 - **Initiative:** the creature's real initiative value as the heaviest numeral (Space Grotesk 900, 1.5rem, neutral ink; pink only on the active row), with a 10px INIT label.
 - **Identity:** a circular avatar, then the name in Title style with italic meta (class and level, or CR, plus spell DC) in muted ink.
-- **State chips:** Defeated, Hidden, polymorph, the concentration spell by name, and conditions as text chips.
+- **State chips:** Defeated, Hidden (neutral, never amber), polymorph, the concentration spell by name, and conditions as text chips on one line: the three most fight-changing first (incapacitating ones lead), then a "+N" chip that expands the rest.
 - **HP:** one tappable block showing AC, the current HP numeral (1.25rem, 900, colored by HP tone) over max, temp HP in sky, and the HP bar. Tapping it opens the HP pad for this creature.
 - **Action rail:** 44px icon buttons for temp HP, conditions, damage, heal, and a More menu.
 
 The active row gets a pink border, a pink ring on the avatar, and a 10% pink wash. A monster at 0 HP is **Defeated**: dimmed, name struck through, red Defeated chip. Death-save pips and the concentration prompt sit full-width under the row. When the roster is narrower than about 46rem, the row wraps onto two lines (identity, then HP and actions).
 
 ### HP pad (signature)
-All HP changes go through one sheet. A mode switch (Damage red, Heal green, Temp HP sky, Set HP neutral) sits above two columns: the target list in initiative order (tap one, or turn on "Several targets"), and the amount side with a large numeral readout, damage-type chips, a 3×4 keypad with 56px keys, a live preview per target ("12 → 0 · defeated", "resists fire (½)", "concentration check DC 10"), and a full-width apply button in the mode's color that names what it will do ("Deal 14 fire to Strongheart #1"). It opens from the HP block, the row's damage and heal buttons, the Turn Command Center, and the D/H/T keys.
+All HP changes go through one sheet. A mode switch (Damage red, Heal green, Temp HP sky, Set HP neutral) sits above two columns: the target list grouped into Enemies, Party and Allies (initiative order within each, recent targets first, defeated last; tap one, or turn on "Several targets"), and the amount side with a large numeral readout, wrapping damage-type chips (common types first, the rest behind "More types"), a 3×4 keypad with 56px keys, a live preview per target ("12 → 0 · defeated", "resists fire (½)", "concentration check DC 10"), and a full-width apply button in the mode's color that names what it will do ("Deal 14 fire to Strongheart #1"). It opens from the HP block, the row's damage and heal buttons, the Turn Command Center, the sidebar's HP button, and the D/H/T keys. Applying shows a toast that states the result ("Strongheart #1: 12 → 0 HP · defeated") with Undo. A creature that drops to 0 loses concentration outright; the pad never asks for a save on it.
 
 ### HP bar
 A 6px pill. Its fill follows one shared tone scale (`hpTone`): green above 66%, amber above 33%, red below, with a sky segment for temp HP. The track is the lowest surface tone.
@@ -269,7 +270,7 @@ The left icon rail stacks 24px line icons (lucide) in groups separated by hairli
 These use 16px corners on `surface`, the Overlay shadow, and a dimmed, blurred backdrop. The header pairs a Headline title with a close icon top-right. The primary action is bottom-right in pink.
 
 ### Combat header and Turn Command Center
-During combat one sticky header carries the round counter (pink numeral), the acting creature's name, a red "dying" chip whenever a player is making death saves, an "N not saved · Retry" chip when writes fail, undo and redo, and the only Previous and Next controls (Next is the large pink button). Below it, the Turn Command Center shows the active creature, who is on deck, Damage and Heal buttons that open the HP pad, death-save buttons when the active player is dying, and the creature's actions. Prep-only controls (scene start, Hue, weather, player-view settings, row-button choices) collapse into one "Table" menu while combat runs, and the DM note shrinks to a pill.
+During combat one sticky header carries the round counter (pink numeral, not a link), a red "dying" chip with save and failure dots whenever a player is making death saves, an "N not saved · Retry" chip when writes fail, undo and redo, and the only Previous and Next controls (Next is the large pink button). Below it, one toolbar row holds the Waves chip, Select several, the "Room & layout" menu, the overflow menu and an outlined End combat button. The Turn Command Center follows: the active creature, who is on deck, tinted Damage and Heal buttons, death-save buttons when the active player is dying, and the creature's actions. It is sticky: once the roster scrolls under it, it collapses to one line (name, HP, AC, Damage, Heal; death saves stay). "Room & layout" splits table ambience (Hue, weather, What players see) from tablet display preferences. The DM note shrinks to a pill.
 
 ## Do's and Don'ts
 
@@ -281,6 +282,7 @@ During combat one sticky header carries the round counter (pink numeral), the ac
 - **Do** make numerals (initiative, HP, AC, round) the heaviest element in Space Grotesk, with small uppercase tracked labels above them.
 - **Do** design and check in Midnight Void first, then confirm that the Light theme still reads.
 - **Do** keep tablet controls at least 44px (`min-h-11`) for live-combat actions.
+- **Do** guard every action that can't be taken back with the two-tap `ConfirmButton`.
 - **Do** route every HP change through `applyHpChange` and the HP pad, so temp HP, resistances, death saves and concentration checks behave the same everywhere.
 
 ### Don't:

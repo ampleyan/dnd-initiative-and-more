@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Check, Dices, Eye, EyeOff, Heart, MoreHorizontal, RefreshCw, RotateCcw, Search, Shield, ShieldPlus, Skull, Sparkles, Swords, Target, Wand2, X, GripVertical } from 'lucide-react';
+import { AlertTriangle, Check, Dices, Eye, EyeOff, Heart, MoreHorizontal, RefreshCw, RotateCcw, Search, Shield, ShieldPlus, Skull, Swords, Tag, Target, Wand2, X, GripVertical } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import type { DragControls } from 'motion/react';
 import { Combatant, MonsterTemplate, type CombatantUpdateOptions } from '../types';
@@ -10,10 +10,22 @@ import { CONDITION_TONE_CLASS, conditionTone, shortConditionDuration } from '../
 import { AvatarImg } from './AvatarImg';
 import { formatConditionDuration } from '../lib/conditionDuration';
 import { TurnTimer } from './TurnTimer';
+import { ConfirmButton } from './ConfirmButton';
 
 const ATTACK_DISADVANTAGE_CONDITIONS = new Set([
   'blinded', 'frightened', 'poisoned', 'prone', 'restrained', 'disadvantaged',
 ]);
+
+/** Most fight-changing first, so a capped chip line still shows what matters. */
+const CONDITION_PRIORITY = [
+  'unconscious', 'paralyzed', 'petrified', 'stunned', 'incapacitated', 'restrained', 'grappled',
+  'prone', 'blinded', 'frightened', 'charmed', 'poisoned', 'exhaustion', 'speed-zero', 'deafened',
+];
+const conditionRank = (id: string) => {
+  const i = CONDITION_PRIORITY.indexOf(id);
+  return i === -1 ? CONDITION_PRIORITY.length : i;
+};
+const VISIBLE_CHIPS = 3;
 
 const TONE_TEXT: Record<HpTone, string> = {
   healthy: 'text-emerald-400', wounded: 'text-amber-400', critical: 'text-red-400', down: 'text-red-400',
@@ -45,38 +57,50 @@ const DeathSavePips: React.FC<DeathSaveProps> = ({ deathSaves, name, onUpdate })
     return (
       <div className="flex items-center gap-1" role="group" aria-label={`${fail ? 'Failed' : 'Successful'} death saves for ${name}`}>
         <span className={cn('mr-0.5 text-[10px] font-bold uppercase tracking-wider', fail ? 'text-red-300' : 'text-emerald-300')}>{fail ? 'Fails' : 'Saves'}</span>
-        {[0, 1, 2].map(i => (
-          <button
-            key={i}
-            type="button"
-            aria-label={`${fail ? 'Failure' : 'Success'} ${i + 1}${i < count ? ', marked' : ''}`}
-            aria-pressed={i < count}
-            onClick={e => { e.stopPropagation(); onUpdate({ ...deathSaves, [kind]: i < count ? i : i + 1 }); }}
-            className="grid size-8 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
-          >
+        {[0, 1, 2].map(i => {
+          const next = i < count ? i : i + 1;
+          const lethal = fail && next >= 3;
+          const dot = (
             <span className={cn('size-4 rounded-full border-2 transition-colors',
               i < count ? (fail ? 'border-red-400 bg-red-400' : 'border-emerald-400 bg-emerald-400') : (fail ? 'border-red-400/50' : 'border-emerald-400/50'))} />
-          </button>
-        ))}
+          );
+          return (
+            <ConfirmButton
+              key={i}
+              skipConfirm={!lethal}
+              onConfirm={() => onUpdate({ ...deathSaves, [kind]: next })}
+              confirmLabel={<span className="px-2 text-xs font-bold text-red-950">Confirm death</span>}
+              armedClassName="w-auto rounded-lg bg-red-400"
+              aria-label={`${fail ? 'Failure' : 'Success'} ${i + 1}${i < count ? ', marked' : ''}`}
+              aria-pressed={i < count}
+              className="-mx-1 grid size-11 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              {dot}
+            </ConfirmButton>
+          );
+        })}
       </div>
     );
   };
   return (
     <div className="mt-1 flex flex-wrap items-center gap-3">
-      {pipGroup('failures')}
       {pipGroup('successes')}
+      {pipGroup('failures')}
+      {deathSaves.failures === 2 && <span className="text-xs font-bold text-red-300">Next failure: death</span>}
     </div>
   );
 };
 
 interface DeathSaveBannerProps {
+  /** Failures so far; at 2 the next Fail (and any Nat 1 from 1) is lethal and asks first. */
+  failures?: number;
   onPass: () => void;
   onFail: () => void;
   onNat20: () => void;
   onNat1: () => void;
 }
 
-export const DeathSaveBanner: React.FC<DeathSaveBannerProps> = ({ onPass, onFail, onNat20, onNat1 }) => {
+export const DeathSaveBanner: React.FC<DeathSaveBannerProps> = ({ failures = 0, onPass, onFail, onNat20, onNat1 }) => {
   const handleRoll = () => {
     const roll = 1 + Math.floor(Math.random() * 20);
     if (roll === 1) onNat1();
@@ -87,11 +111,13 @@ export const DeathSaveBanner: React.FC<DeathSaveBannerProps> = ({ onPass, onFail
   const secondary = 'min-h-11 rounded-xl border px-3 text-xs font-bold transition-colors';
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-red-400/30 bg-red-400/10 p-2" onClick={e => e.stopPropagation()}>
-      <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-red-200">Death save</span>
+      <span className="mr-1 text-xs font-bold uppercase tracking-wider text-red-200">
+        Death save{failures >= 2 && <span className="normal-case tracking-normal"> · next failure is death</span>}
+      </span>
       <button type="button" onClick={onPass} className="min-h-11 flex-1 rounded-xl bg-emerald-400 px-4 text-sm font-bold text-emerald-950 hover:bg-emerald-300">Pass</button>
-      <button type="button" onClick={onFail} className="min-h-11 flex-1 rounded-xl bg-red-400 px-4 text-sm font-bold text-red-950 hover:bg-red-300">Fail</button>
+      <ConfirmButton skipConfirm={failures < 2} onConfirm={onFail} confirmLabel="Confirm death" armedClassName="ring-2 ring-red-200" className="min-h-11 flex-1 rounded-xl bg-red-400 px-4 text-sm font-bold text-red-950 hover:bg-red-300">Fail</ConfirmButton>
       <button type="button" onClick={onNat20} className={cn(secondary, 'border-emerald-400/40 text-emerald-200 hover:bg-emerald-400/15')}>Nat 20</button>
-      <button type="button" onClick={onNat1} className={cn(secondary, 'border-red-400/40 text-red-200 hover:bg-red-400/15')}>Nat 1</button>
+      <ConfirmButton skipConfirm={failures < 1} onConfirm={onNat1} confirmLabel="Nat 1: confirm death" armedClassName="bg-red-400 text-red-950" className={cn(secondary, 'border-red-400/40 text-red-200 hover:bg-red-400/15')}>Nat 1</ConfirmButton>
       <button type="button" onClick={handleRoll} title="Roll d20 (10 or higher passes)" className={cn(secondary, 'inline-flex items-center gap-1.5 border-outline-variant text-on-surface-variant hover:text-on-surface')}>
         <Dices className="size-4" aria-hidden="true" /> Roll
       </button>
@@ -176,6 +202,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
   const [addingCompanion, setAddingCompanion] = React.useState(false);
   const [companionSearch, setCompanionSearch] = React.useState('');
   const [openConditionId, setOpenConditionId] = React.useState<string | null>(null);
+  const [showAllConditions, setShowAllConditions] = React.useState(false);
   const togglePlayerVisibility = () => {
     onUpdate({ ...combatant, hidden: !combatant.hidden, waveId: combatant.waveId ?? 'default' });
     if (combatant.hidden) addLogEntry?.({ type: 'creature_revealed', actorName: combatant.name, actorId: combatant.id });
@@ -234,7 +261,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
           onClick={e => e.stopPropagation()}
           title="Drag to reorder"
           aria-label="Drag to reorder"
-          className="hidden sm:flex shrink-0 items-center justify-center w-6 min-h-11 -mr-1 rounded-lg text-outline/60 hover:text-on-surface hover:bg-surface-container-highest cursor-grab active:cursor-grabbing touch-none"
+          className="hidden sm:flex shrink-0 items-center justify-center w-8 min-h-11 -mr-1 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest cursor-grab active:cursor-grabbing touch-none"
         >
           <GripVertical className="w-4 h-4" />
         </button>
@@ -287,7 +314,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                 </span>
               )}
               {combatant.hidden && (
-                <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-400/10 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-200" title="Hidden from the player view">
+                <span className="inline-flex items-center gap-1 rounded-md border border-outline-variant bg-surface-container-highest px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-on-surface-variant" title="Hidden from the player view">
                   <EyeOff className="size-3" aria-hidden="true" /> Hidden
                 </span>
               )}
@@ -306,7 +333,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                           onUpdate({ ...combatant, legendaryActions: { ...la, remaining: filled ? la.remaining - 1 : Math.min(la.max, la.remaining + 1) } });
                         }}
                         aria-label={filled ? 'Spend legendary action' : 'Restore legendary action'}
-                        className="grid size-7 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
+                        className="-mx-1.5 -my-2 grid size-11 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
                       >
                         <span className={cn('size-3.5 rounded-full border-2 transition-colors', filled ? 'border-amber-400 bg-amber-400' : 'border-amber-400/40')} />
                       </button>
@@ -333,9 +360,14 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                     <span className="truncate">{combatant.concentratingOn}</span>
                   </span>
                 )}
-                {combatant.conditions.map(cId => {
-                  const condition = CONDITIONS.find(cond => cond.id === cId);
-                  if (!condition || (cId === 'concentrating' && combatant.concentratingOn)) return null;
+                {(() => {
+                  const ids = combatant.conditions
+                    .filter(cId => CONDITIONS.some(cond => cond.id === cId) && !(cId === 'concentrating' && combatant.concentratingOn))
+                    .sort((a, b) => conditionRank(a) - conditionRank(b));
+                  const shown = showAllConditions || ids.length <= VISIBLE_CHIPS + 1 ? ids : ids.slice(0, VISIBLE_CHIPS);
+                  const extra = ids.length - shown.length;
+                  return <>{shown.map(cId => {
+                  const condition = CONDITIONS.find(cond => cond.id === cId)!;
                   const rounds = combatant.conditionTimers?.[cId];
                   const open = openConditionId === cId;
                   return (
@@ -345,7 +377,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                       aria-expanded={open}
                       onClick={e => { e.stopPropagation(); setOpenConditionId(open ? null : cId); }}
                       className={cn(
-                        'inline-flex min-h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold uppercase tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-primary',
+                        'relative inline-flex min-h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-bold uppercase tracking-wide transition-colors before:absolute before:inset-x-0 before:-inset-y-1.5 focus-visible:outline-2 focus-visible:outline-primary',
                         CONDITION_TONE_CLASS[conditionTone(cId)],
                         open && 'ring-1 ring-current',
                       )}
@@ -354,7 +386,24 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                       {rounds !== undefined && <span className="font-headline font-semibold normal-case tabular-nums opacity-80">· {shortConditionDuration(rounds)}</span>}
                     </button>
                   );
-                })}
+                  })}
+                  {extra > 0 && (
+                    <button
+                      type="button"
+                      onClick={e => { e.stopPropagation(); setShowAllConditions(true); }}
+                      aria-label={`Show ${extra} more conditions`}
+                      className="relative inline-flex min-h-8 min-w-11 items-center justify-center rounded-lg border border-outline-variant px-2 text-[11px] font-bold text-on-surface-variant before:absolute before:inset-x-0 before:-inset-y-1.5 hover:text-on-surface"
+                    >+{extra}</button>
+                  )}
+                  {showAllConditions && ids.length > VISIBLE_CHIPS + 1 && (
+                    <button
+                      type="button"
+                      onClick={e => { e.stopPropagation(); setShowAllConditions(false); }}
+                      className="inline-flex min-h-8 items-center rounded-lg px-2 text-[11px] font-bold text-on-surface-variant hover:text-on-surface"
+                    >Fewer</button>
+                  )}
+                  </>;
+                })()}
               </div>
             )}
             {openCondition && (
@@ -379,7 +428,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                 </div>
               );
             })()}
-            {isActive && (() => {
+            {isActive && combatant.hp.current > 0 && !combatant.conditions.some(id => ['unconscious', 'paralyzed', 'petrified', 'stunned', 'incapacitated'].includes(id)) && (() => {
               const disadvNames = combatant.conditions
                 .filter(id => ATTACK_DISADVANTAGE_CONDITIONS.has(id))
                 .map(id => CONDITIONS.find(c => c.id === id)?.name ?? id);
@@ -403,9 +452,9 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
             className="group/hp flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-xl px-2 py-1 text-left transition-colors hover:bg-surface-container-highest focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @min-[46rem]/roster:w-40 @min-[46rem]/roster:flex-none @min-[52rem]/roster:w-48"
           >
             <span className="flex items-baseline justify-between gap-2">
-              <span className="flex items-center gap-1 text-xs font-semibold text-on-surface-variant">
+              <span className="flex items-center gap-1 text-on-surface-variant" title="Armor class">
                 <Shield className="size-3.5" aria-hidden="true" />
-                <span className="tabular-nums">{combatant.ac}</span>
+                <span className="font-headline text-sm font-bold tabular-nums text-on-surface">{combatant.ac}</span>
               </span>
               <span className="whitespace-nowrap">
                 <span className={cn('font-headline text-xl font-black tabular-nums leading-none', TONE_TEXT[tone])}>{combatant.hp.current}</span>
@@ -432,28 +481,33 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
               </button>
             )}
             {groupActive && (
-              <button
-                type="button"
-                onClick={e => { e.stopPropagation(); togglePlayerVisibility(); }}
+              <ConfirmButton
+                skipConfirm={!combatant.hidden}
+                onConfirm={togglePlayerVisibility}
+                confirmLabel={<span className="px-1 text-xs font-bold">Reveal?</span>}
+                armedClassName="bg-primary/15 text-primary"
                 aria-label={combatant.hidden ? `Reveal ${name} to players` : `Hide ${name} from players`}
-                title={combatant.hidden ? 'Reveal to players' : 'Hide from players'}
-                className={cn(ROW_ICON_BUTTON, 'hover:bg-surface-container-highest', combatant.hidden ? 'text-amber-300' : 'text-on-surface-variant hover:text-amber-300')}
+                title={combatant.hidden ? 'Hidden from players. Tap twice to reveal' : 'Shown to players. Tap to hide'}
+                className={cn(ROW_ICON_BUTTON, 'gap-1 px-2 text-xs font-bold hover:bg-surface-container-highest', combatant.hidden ? 'text-on-surface' : 'text-on-surface-variant hover:text-on-surface')}
               >
-                {combatant.hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-              </button>
+                <span className="inline-flex items-center gap-1">
+                  {combatant.hidden ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
+                  {combatant.hidden ? 'Hidden' : 'Shown'}
+                </span>
+              </ConfirmButton>
             )}
             <button
               type="button"
               onClick={event => { event.stopPropagation(); onQuickAction('tempHp'); }}
               aria-label={`Temporary HP for ${name}`}
               title={`Temporary HP: ${tempHp}`}
-              className={cn(ROW_ICON_BUTTON, 'hover:bg-surface-container-highest', tempHp > 0 ? 'text-sky-300' : 'text-on-surface-variant hover:text-sky-300')}
+              className={cn(ROW_ICON_BUTTON, 'text-sky-300 hover:bg-sky-400/15', tempHp === 0 && 'opacity-70 hover:opacity-100')}
             >
               <ShieldPlus className="size-4" aria-hidden="true" />
             </button>
             {show('conditions') && (
               <button type="button" onClick={e => { e.stopPropagation(); onStatus(); }} aria-label={`Conditions for ${name}`} title="Conditions" className={cn(ROW_ICON_BUTTON, 'text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface')}>
-                <Sparkles className="size-4" />
+                <Tag className="size-4" />
               </button>
             )}
             {show('damage') && (
@@ -476,9 +530,9 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
                 {onMoveDown && <button type="button" onClick={() => onMoveDown()} className="min-h-11 rounded-lg px-3 text-left text-sm hover:bg-surface-container">Move down in order</button>}
                 <button type="button" onClick={() => onEdit()} className="min-h-11 rounded-lg px-3 text-left text-sm hover:bg-surface-container">Edit combatant</button>
                 {onEditLibrary && <button type="button" onClick={() => onEditLibrary()} className="min-h-11 rounded-lg px-3 text-left text-sm hover:bg-surface-container">Edit library entry</button>}
-                <button type="button" onClick={() => togglePlayerVisibility()} className="min-h-11 rounded-lg px-3 text-left text-sm hover:bg-surface-container">{combatant.hidden ? 'Reveal to players' : 'Hide from players'}</button>
+                <ConfirmButton skipConfirm={!combatant.hidden} onConfirm={togglePlayerVisibility} confirmLabel={`Reveal ${name} on the TV?`} armedClassName="bg-primary/15 text-primary" className="min-h-11 rounded-lg px-3 text-left text-sm hover:bg-surface-container">{combatant.hidden ? 'Reveal to players' : 'Hide from players'}</ConfirmButton>
                 {(combatant.conditions.length > 0 || combatant.concentratingOn) && <button type="button" onClick={() => onUpdate({ ...combatant, conditions: [], conditionTimers: undefined, concentratingOn: undefined })} className="min-h-11 rounded-lg px-3 text-left text-sm text-red-300 hover:bg-surface-container">Clear conditions</button>}
-                {onRemove && <button type="button" onClick={() => onRemove()} className="min-h-11 rounded-lg px-3 text-left text-sm text-red-300 hover:bg-surface-container">Remove from encounter</button>}
+                {onRemove && <ConfirmButton onConfirm={() => onRemove()} confirmLabel={`Remove ${name}?`} armedClassName="bg-red-400/15" className="min-h-11 rounded-lg px-3 text-left text-sm text-red-300 hover:bg-surface-container">Remove from encounter</ConfirmButton>}
               </div>
             </details>
           </div>
