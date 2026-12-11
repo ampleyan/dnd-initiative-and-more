@@ -1,0 +1,19 @@
+# Initiative Tracker — run the published image on your own machine.
+# Usage: put this file in an empty folder, then run `docker compose up -d`.
+# Data lives next to this file in ./data (database, session secret) and ./uploads.
+# Optional settings go in a .env file beside this one (see the self-hosting guide).
+services:
+  app:
+    image: ${TRACKER_IMAGE:-ghcr.io/ampleyan/dnd-initiative-and-more:latest}
+    ports:
+      - "3001:3000"
+    volumes:
+      - ./data:/app/data
+      - ./uploads:/app/uploads
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DB_PATH: /app/data/dnd_tracker.db
+      NODE_ENV: production
+    restart: unless-stopped
