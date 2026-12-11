@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CombatantRow } from '../components/CombatantRow';
 import type { Combatant } from '../types';
@@ -44,6 +44,30 @@ describe('CombatantRow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View details for Bavlorna Blightstraw' }));
     expect(onOpenDetails).toHaveBeenCalledTimes(1);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('opens the matching action list straight from the row', () => {
+    const onOpenActions = vi.fn();
+    const action = (name: string, category: 'attack' | 'ability' | 'spell') => ({ name, category, description: '' });
+    const renderRow = (c: Combatant) => render(
+      <CombatantRow combatant={c} isActive={false} queueIndex={1} onEdit={vi.fn()} onStatus={vi.fn()} onQuickAction={vi.fn()} onUpdate={vi.fn()} onOpenActions={onOpenActions} />,
+    );
+
+    renderRow({ ...combatant, actions: [action('Longsword', 'attack')], spells: [action('Faerie Fire', 'spell')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Spells for Bavlorna Blightstraw' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Attacks for Bavlorna Blightstraw' }));
+    expect(onOpenActions).toHaveBeenNthCalledWith(1, 'spells');
+    expect(onOpenActions).toHaveBeenNthCalledWith(2, 'attacks');
+    cleanup();
+
+    renderRow({ ...combatant, abilities: [action('Rage', 'ability')] });
+    expect(screen.queryByRole('button', { name: /^Spells for/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Attacks for/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Abilities for Bavlorna Blightstraw' }));
+    expect(onOpenActions).toHaveBeenLastCalledWith('abilities');
+    cleanup();
+    renderRow(combatant);
+    expect(screen.queryByRole('button', { name: /^(Spells|Attacks|Abilities) for/ })).not.toBeInTheDocument();
   });
 
   it('allows closing ambient music when expanded or minimized', () => {

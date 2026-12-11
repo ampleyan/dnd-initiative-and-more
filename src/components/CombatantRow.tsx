@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Check, Dices, Eye, EyeOff, Heart, MoreHorizontal, RefreshCw, RotateCcw, Search, Shield, ShieldPlus, Skull, Swords, Tag, Target, Wand2, X, GripVertical } from 'lucide-react';
+import { AlertTriangle, Check, Dices, Eye, EyeOff, Heart, MoreHorizontal, RefreshCw, RotateCcw, Search, Shield, ShieldPlus, Skull, Sparkles, Swords, Tag, Target, Wand2, X, GripVertical, Zap } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import type { DragControls } from 'motion/react';
 import { Combatant, MonsterTemplate, type CombatantUpdateOptions } from '../types';
@@ -138,6 +138,8 @@ interface CombatantRowProps {
   onMoveDown?: () => void;
   onSelect?: () => void;
   onOpenDetails?: () => void;
+  /** Opens the details panel on one of this combatant's action lists. */
+  onOpenActions?: (tab: 'attacks' | 'abilities' | 'spells') => void;
   displayName?: string;
   showOrderInName?: boolean;
   addLogEntry?: (entry: Omit<import('../types').LogEntry, 'id' | 'round'>) => void;
@@ -175,6 +177,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
   onMoveDown,
   onSelect,
   onOpenDetails,
+  onOpenActions,
   displayName,
   showOrderInName,
   addLogEntry,
@@ -505,6 +508,21 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
             >
               <ShieldPlus className="size-4" aria-hidden="true" />
             </button>
+            {onOpenActions && !!combatant.spells?.length && (
+              <button type="button" onClick={e => { e.stopPropagation(); onOpenActions('spells'); }} aria-label={`Spells for ${name}`} title="Spells" className={cn(ROW_ICON_BUTTON, 'text-violet-300 hover:bg-violet-400/15')}>
+                <Sparkles className="size-4" aria-hidden="true" />
+              </button>
+            )}
+            {onOpenActions && !!combatant.actions?.length && (
+              <button type="button" onClick={e => { e.stopPropagation(); onOpenActions('attacks'); }} aria-label={`Attacks for ${name}`} title="Attacks" className={cn(ROW_ICON_BUTTON, 'text-rose-300 hover:bg-rose-400/15')}>
+                <Zap className="size-4" aria-hidden="true" />
+              </button>
+            )}
+            {onOpenActions && !combatant.actions?.length && !!combatant.abilities?.length && (
+              <button type="button" onClick={e => { e.stopPropagation(); onOpenActions('abilities'); }} aria-label={`Abilities for ${name}`} title="Abilities" className={cn(ROW_ICON_BUTTON, 'text-amber-300 hover:bg-amber-400/15')}>
+                <Zap className="size-4" aria-hidden="true" />
+              </button>
+            )}
             {show('conditions') && (
               <button type="button" onClick={e => { e.stopPropagation(); onStatus(); }} aria-label={`Conditions for ${name}`} title="Conditions" className={cn(ROW_ICON_BUTTON, 'text-on-surface-variant hover:bg-surface-container-highest hover:text-on-surface')}>
                 <Tag className="size-4" />

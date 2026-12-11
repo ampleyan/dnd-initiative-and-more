@@ -252,7 +252,7 @@ interface MainContentProps {
   selectedCombatantId?: string | null;
   setSelectedCombatantId: (id: string | null) => void;
   onOpenCombatantDetails?: (id: string) => void;
-  onOpenCombatantSpells?: (id: string) => void;
+  onOpenCombatantActions?: (id: string, tab: 'attacks' | 'abilities' | 'spells') => void;
   activeBackground?: string;
   activeBackgroundOpacity?: number;
   activePanelOpacity?: number;
@@ -376,7 +376,7 @@ export const MainContent: React.FC<MainContentProps> = ({
   selectedCombatantId,
   setSelectedCombatantId,
   onOpenCombatantDetails,
-  onOpenCombatantSpells,
+  onOpenCombatantActions,
   activeBackground,
   activeBackgroundOpacity,
   activePanelOpacity,
@@ -1170,7 +1170,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                       .find(combatant => combatant.type === 'player' || combatant.hp.current > 0)}
                     displayNames={displayNames}
                     onUseAction={onUseSpellFromLibrary}
-                    onOpenSpells={onOpenCombatantSpells ? () => onOpenCombatantSpells(active.id) : undefined}
+                    onOpenSpells={onOpenCombatantActions ? () => onOpenCombatantActions(active.id, 'spells') : undefined}
                     onOpenHpPad={(mode) => {
                       setQuickActionMode(mode);
                       setQuickActionCombatantId(mode === 'heal' ? active.id : (selectedCombatantId && selectedCombatantId !== active.id ? selectedCombatantId : null));
@@ -1285,6 +1285,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                                 onMoveDown={() => handleMoveCombatant(combatant.id, 'down')}
                                 onSelect={() => setSelectedCombatantId(combatant.id)}
                                 onOpenDetails={() => (onOpenCombatantDetails ?? setSelectedCombatantId)(combatant.id)}
+                                onOpenActions={onOpenCombatantActions ? (tab) => onOpenCombatantActions(combatant.id, tab) : undefined}
                                 isPanelSelected={selectedCombatantId === combatant.id}
                                 displayName={displayNames.get(combatant.id)}
                                 showOrderInName={showOrderInName}
