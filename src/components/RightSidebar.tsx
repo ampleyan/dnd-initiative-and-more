@@ -642,33 +642,47 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   </div>
                 </div>
 
-                {displayedCombatant.type === 'player' && Object.entries(displayedCombatant.spellSlots ?? {})
-                  .sort(([a], [b]) => Number(a) - Number(b))
-                  .filter(([, slot]) => !!slot && slot.total > 0)
-                  .map(([level, slot]) => slot ? (
-                    <div key={level} className="mb-1.5 flex items-center gap-1.5 rounded-lg border border-violet-400/25 bg-violet-400/10 px-2 py-1" role="group" aria-label={`Level ${level} spell slots`}>
-                      <span className="text-[10px] font-black text-violet-300 shrink-0">Lvl {level}</span>
-                      <div className="flex flex-wrap gap-0.5">
-                        {Array.from({ length: slot.total }, (_, i) => {
-                          const available = i < slot.total - slot.used;
-                          const label = `${available ? 'Spend' : 'Restore'} level ${level} spell slot ${i + 1}`;
-                          return (
-                            <button
-                              key={i}
-                              type="button"
-                              aria-label={label}
-                              title={label}
-                              onClick={() => onUpdate?.({ ...displayedCombatant, spellSlots: { ...displayedCombatant.spellSlots, [level]: { ...slot, used: Math.max(0, Math.min(slot.total, slot.used + (available ? 1 : -1))) } } })}
-                              className="flex h-5 w-5 items-center justify-center rounded hover:bg-violet-400/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300"
-                            >
-                              <span className={cn('h-2.5 w-2.5 rounded-full border border-violet-400', available && 'bg-violet-400')} />
-                            </button>
-                          );
-                        })}
+                {displayedCombatant.type === 'player' && (() => {
+                  const slots = Object.entries(displayedCombatant.spellSlots ?? {})
+                    .sort(([a], [b]) => Number(a) - Number(b))
+                    .filter(([, slot]) => !!slot && slot.total > 0);
+                  if (slots.length === 0) return null;
+                  return (
+                    <div className="mb-1.5" role="group" aria-label="Spell slots">
+                      <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">Spell slots</p>
+                      {/* One compact chip per level that wraps: the level numeral, then a pip per slot.
+                          Each pip is a full-height (44px) tap target; filled = available. */}
+                      <div className="flex flex-wrap gap-1">
+                        {slots.map(([level, slot]) => slot ? (
+                          <div
+                            key={level}
+                            role="group"
+                            aria-label={`Level ${level}: ${slot.total - slot.used} of ${slot.total} slots left`}
+                            className={cn('flex h-11 items-center rounded-lg border pl-2 pr-0.5', slot.used >= slot.total ? 'border-outline-variant bg-transparent' : 'border-violet-400/30 bg-violet-400/10')}
+                          >
+                            <span className={cn('mr-0.5 font-headline text-sm font-black tabular-nums', slot.used >= slot.total ? 'text-on-surface-variant' : 'text-violet-200')}>{level}</span>
+                            {Array.from({ length: slot.total }, (_, i) => {
+                              const available = i < slot.total - slot.used;
+                              const label = `${available ? 'Spend' : 'Restore'} level ${level} spell slot`;
+                              return (
+                                <button
+                                  key={i}
+                                  type="button"
+                                  aria-label={label}
+                                  title={label}
+                                  onClick={() => onUpdate?.({ ...displayedCombatant, spellSlots: { ...displayedCombatant.spellSlots, [level]: { ...slot, used: Math.max(0, Math.min(slot.total, slot.used + (available ? 1 : -1))) } } })}
+                                  className="grid h-11 w-4 place-items-center rounded focus-visible:outline-2 focus-visible:outline-violet-300"
+                                >
+                                  <span className={cn('size-2.5 rounded-full border border-violet-400', available && 'bg-violet-400')} />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : null)}
                       </div>
-                      <span className="ml-auto text-[10px] font-bold text-violet-200/70">{slot.total - slot.used}/{slot.total}</span>
                     </div>
-                  ) : null)}
+                  );
+                })()}
 
                 {/* Vulnerabilities / Resistances / Immunities */}
                 {displayedCombatant.type !== 'player' && (() => {
