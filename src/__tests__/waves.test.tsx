@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MainContent } from '../components/MainContent';
 import { AddEnemyModal } from '../components/AddEnemyModal';
@@ -65,7 +65,11 @@ describe('NPC waves', () => {
   it('reveals and conceals waves independently and keeps revealed groups available', async () => {
     const props = contentProps();
     render(<MainContent {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal Gate guards' }));
+    const reveal = screen.getByRole('button', { name: 'Reveal Gate guards' });
+    fireEvent.click(reveal);
+    expect(requests.reveal).not.toHaveBeenCalled();
+    expect(reveal).toHaveTextContent('Show 1 on the TV?');
+    fireEvent.click(reveal);
     await waitFor(() => expect(requests.reveal).toHaveBeenCalledWith('a', 'Gate guards'));
     await waitFor(() => expect(props.handleLoadEncounter).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: 'Conceal Roof archers' }));
@@ -94,6 +98,7 @@ describe('NPC waves', () => {
     const props = contentProps();
     const view = render(<MainContent {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Reveal Gate guards' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal Gate guards' }));
     view.rerender(<MainContent {...props} currentEncounterId="b" />);
     await act(async () => { finishRequest!(); });
     expect(requests.reveal).toHaveBeenCalledWith('a', 'Gate guards');
@@ -120,21 +125,22 @@ describe('current round notes', () => {
 });
 
 describe('turn command center', () => {
-  it('uses the existing turn handlers for the active encounter', () => {
-    const handlePrevTurn = vi.fn();
-    const handleNextTurn = vi.fn();
-    render(<MainContent {...contentProps({ currentTurnIndex: 0, handlePrevTurn, handleNextTurn })} />);
+  it('shows the active turn and opens the HP pad for damage with no preselected target', () => {
+    const setQuickActionMode = vi.fn();
+    const setQuickActionCombatantId = vi.fn();
+    const setIsQuickActionModalOpen = vi.fn();
+    render(<MainContent {...contentProps({ currentTurnIndex: 0, setQuickActionMode, setQuickActionCombatantId, setIsQuickActionModalOpen })} />);
 
     const commandCenter = screen.getByRole('region', { name: 'Turn command center' });
     expect(commandCenter).toHaveTextContent('Round 2');
     expect(commandCenter).toHaveTextContent('one');
     expect(commandCenter).toHaveTextContent('two');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Previous turn' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next turn' }));
+    fireEvent.click(within(commandCenter).getByRole('button', { name: 'Damage' }));
 
-    expect(handlePrevTurn).toHaveBeenCalledOnce();
-    expect(handleNextTurn).toHaveBeenCalledOnce();
+    expect(setQuickActionMode).toHaveBeenCalledWith('damage');
+    expect(setQuickActionCombatantId).toHaveBeenCalledWith(null);
+    expect(setIsQuickActionModalOpen).toHaveBeenCalledWith(true);
   });
 });
 
@@ -192,6 +198,7 @@ describe('event-triggered wave availability', () => {
       { id: 'Gate guards', name: 'Gate guards', revealed: false, trigger: { kind: 'manual' } },
     ];
     render(<MainContent {...contentProps({ savedEncounters: [makeEncounter(waves)] })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal Gate guards' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reveal Gate guards' }));
     await waitFor(() => expect(requests.reveal).toHaveBeenCalledWith('a', 'Gate guards'));
   });

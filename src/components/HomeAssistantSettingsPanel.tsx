@@ -27,6 +27,7 @@ export const HomeAssistantSettingsPanel: React.FC<HomeAssistantSettingsPanelProp
   const [lights, setLights] = useState<HaLight[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [lastChecked, setLastChecked] = useState<Date | null>(null);
   const [connectionVerified, setConnectionVerified] = useState(false);
   const [connectionError, setConnectionError] = useState(false);
   const [urlInput, setUrlInput] = useState('');
@@ -66,15 +67,17 @@ export const HomeAssistantSettingsPanel: React.FC<HomeAssistantSettingsPanelProp
     } catch (e) {
       console.error('Failed to fetch HA lights', e);
       setLights([]);
-      setLights([]);
       setConnectionError(true);
     } finally {
+      setLastChecked(new Date());
       setLoading(false);
     }
   }, []);
 
   const isConfigured = !!config?.url && !!config?.token;
-  const connectionStatus = connectionError
+  const connectionStatus = loading
+    ? { label: 'Checking connection', action: 'Fetching lights from Home Assistant.', className: 'border-amber-400/20 bg-amber-400/10 text-amber-200' }
+    : connectionError
     ? { label: 'Unavailable', action: 'Review the connection details and refresh.', className: 'border-red-400/20 bg-red-400/10 text-red-300' }
     : connectionVerified
       ? { label: 'Connected', action: 'Choose the lights to use at your table.', className: 'border-emerald-400/20 bg-emerald-400/10 text-emerald-300' }
@@ -128,9 +131,11 @@ export const HomeAssistantSettingsPanel: React.FC<HomeAssistantSettingsPanelProp
           </div>
         </div>
         <div className="flex items-center gap-3 shrink-0">
-          <span className={`w-2 h-2 rounded-full ${statusDot}`} />
+          <span className={`w-2 h-2 rounded-full ${statusDot}`} aria-hidden="true" />
+          <span className="text-xs text-on-surface-variant">{connectionStatus.label}</span>
           <div
             role="switch"
+            aria-label="Home Assistant lighting effects"
             aria-checked={enabled}
             tabIndex={0}
             onClick={e => { e.stopPropagation(); toggleEnabled(!enabled); }}
@@ -154,6 +159,8 @@ export const HomeAssistantSettingsPanel: React.FC<HomeAssistantSettingsPanelProp
             <span className="text-[10px] font-bold uppercase tracking-wider opacity-75">Next action</span>
           </div>
           <p className="mt-1 text-xs opacity-90">{connectionStatus.action}</p>
+          {isConfigured && <button type="button" onClick={fetchLights} disabled={loading} className="mt-1 min-h-11 rounded-lg px-2 text-sm font-semibold underline underline-offset-2">Test connection</button>}
+          {lastChecked && <p className="text-xs">Last checked {lastChecked.toLocaleTimeString()}</p>}
         </div>
 
         {enabled && (

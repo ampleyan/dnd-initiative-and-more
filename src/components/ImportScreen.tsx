@@ -12,6 +12,9 @@ import {
 import { cn } from '../lib/utils';
 import { MonsterTemplate, Spell, Player, Encounter, ClassFeature, ParsedEncounter } from '../types';
 import { AdventureImportModal } from './AdventureImportModal';
+import type { CampaignImportInput } from '../types';
+import { buildEncounterFromParsed } from '../lib/buildImportedEncounter';
+import { matchCreatures } from '../lib/monsterMatcher';
 import { DndBeyondImport, FileDropZone, EntitySelector, FoundryImport, processJson, MappedEntity } from './import';
 import { api } from '../api/client';
 
@@ -26,8 +29,10 @@ interface ImportScreenProps {
   onUpdatePlayer: (id: string, updates: Partial<Player>) => Promise<any>;
   onRemovePlayer: (id: string) => Promise<void>;
   monsters: MonsterTemplate[];
+  spells?: Spell[];
   classFeatures: ClassFeature[];
   onImportEncountersFromAdventure: (encounters: Encounter[]) => void;
+  onImportCampaign?: (input: CampaignImportInput) => Promise<void>;
   onImportAdventureAsCampaign?: (name: string, description: string, chapters: Array<{ name: string; encounters: Encounter[] }>) => Promise<void>;
   onImportClassFeatures?: (features: ClassFeature[]) => void;
   existingEncounters?: Encounter[];
@@ -58,37 +63,49 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
   onUpdatePlayer,
   onRemovePlayer,
   monsters,
+  spells,
   classFeatures,
   onImportEncountersFromAdventure,
   onImportAdventureAsCampaign,
+  onImportCampaign,
   onImportClassFeatures,
   existingEncounters = [],
   onImportScene,
   currentEncounterId,
 }) => {
   const [selectedSource, setSelectedSource] = useState<string>('dndbeyond');
+  const [suggestedCampaignName, setSuggestedCampaignName] = useState('');
   const [mappedEntities, setMappedEntities] = useState<MappedEntity[]>([]);
   const [urlSectionExpanded, setUrlSectionExpanded] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [selectedUrls, setSelectedUrls] = useState<Set<string>>(new Set());
   const [fetchingUrls, setFetchingUrls] = useState<Set<string>>(new Set());
   const [isFetchingUrl, setIsFetchingUrl] = useState(false);
-  const [isRepairingTraits, setIsRepairingTraits] = useState(false);
 
-  const addEntities = useCallback((newEntities: MappedEntity[]) => {
-    setMappedEntities(prev => [...prev, ...newEntities]);
-  }, []);
+  const addEntities = useCallback((newEntities: MappedEntity[], campaignName = '') => {
+    if (campaignName) setSuggestedCampaignName(campaignName);
+    const normalized = newEntities.map(entity => {
+      if (entity.type !== 'Encounter' || !Array.isArray(entity.data?.creatures)) return entity;
+      const parsed = entity.data as ParsedEncounter;
+      const creatures = matchCreatures(parsed.creatures, monsters);
+      const missing = creatures.filter(creature => !creature.matchedId).map(creature => `${creature.count} × ${creature.rawName}`);
+      const encounter = buildEncounterFromParsed({ ...parsed, creatures }, monsters);
+      const description = [encounter.description, missing.length ? `Creatures without a matched stat block: ${missing.join('; ')}.` : '']
+        .filter(Boolean).join('\n\n');
+      return { ...entity, data: { ...encounter, description } };
+    });
+    setMappedEntities(prev => [...prev, ...normalized]);
+  }, [monsters]);
 
-  const handleFoundryJournals = useCallback((encounters: ParsedEncounter[]) => {
-    const mapped: MappedEntity[] = encounters.map(enc => ({
-      id: enc.id || Math.random().toString(36).substr(2, 9),
-      name: enc.name,
+  const handleFoundryJournals = useCallback((encounters: ParsedEncounter[], worldName?: string) => {
+    addEntities(encounters.map(encounter => ({
+      id: encounter.id || Math.random().toString(36).slice(2),
+      name: encounter.name,
       type: 'Encounter',
       format: 'Foundry Journal',
-      status: 'detected' as const,
-      data: enc,
-    }));
-    addEntities(mapped);
+      status: 'detected',
+      data: encounter,
+    })), worldName);
   }, [addEntities]);
 
   const fetchSingleUrl = async (url: string) => {
@@ -131,16 +148,6 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
     setMappedEntities([]);
   }, [onImportMonsters, onImportSpells, onImportEncounters, onImportClassFeatures, onCreatePlayer, onImportPlayer]);
 
-  const handleRepairTraits = async () => {
-    setIsRepairingTraits(true);
-    try {
-      const result = await api.monsters.repairTraits();
-      if (result.updated > 0) window.location.reload();
-    } finally {
-      setIsRepairingTraits(false);
-    }
-  };
-
   return (
     <div className="flex-1 flex flex-col text-white">
       <div className="flex-1 space-y-6 max-w-2xl mx-auto w-full">
@@ -155,9 +162,7 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
             </button>
           )}
           <h1 className="text-2xl font-headline font-bold tracking-tight">Import</h1>
-          <button onClick={handleRepairTraits} disabled={isRepairingTraits} className="ml-auto rounded-lg border border-primary/30 px-3 py-2 text-xs font-bold text-primary disabled:opacity-50">
-            {isRepairingTraits ? 'Repairing traits…' : 'Repair monster traits'}
-          </button>
+
         </div>
 
         {/* ── Source cards ────────────────────────────────────────────── */}
@@ -373,11 +378,14 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
           <EntitySelector
             entities={mappedEntities}
             monsters={monsters}
+            spells={spells}
             classFeatures={classFeatures}
             existingEncounters={existingEncounters}
             players={players}
             onImport={handleImport}
-            onClear={() => setMappedEntities([])}
+            suggestedCampaignName={suggestedCampaignName}
+            onImportCampaign={onImportCampaign}
+            onClear={() => { setMappedEntities([]); setSuggestedCampaignName(''); }}
           />
         )}
       </div>

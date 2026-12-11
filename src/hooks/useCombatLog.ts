@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { LogEntry } from '../types';
 import { uuid } from '../lib/utils';
 
@@ -11,12 +11,13 @@ export interface UseCombatLogReturn {
 }
 
 /**
- * Self-contained combat log state. Keeps entries capped at 200.
+ * Keep the full log for summary statistics and show the latest 200 entries.
  * Exposes stable refs so functions captured in closures (e.g. animation
  * callbacks) can always access the latest addLogEntry without stale refs.
  */
 export function useCombatLog(currentRound: number): UseCombatLogReturn {
-  const [combatLog, setCombatLog] = useState<LogEntry[]>([]);
+  const [entries, setCombatLog] = useState<LogEntry[]>([]);
+  const combatLog = useMemo(() => entries.slice(0, 200), [entries]);
 
   const combatLogRef = useRef<LogEntry[]>([]);
   const addLogEntryRef = useRef<((entry: Omit<LogEntry, 'id' | 'round'>) => void) | null>(null);
@@ -24,11 +25,11 @@ export function useCombatLog(currentRound: number): UseCombatLogReturn {
   const addLogEntry = useCallback((entry: Omit<LogEntry, 'id' | 'round'>) => {
     setCombatLog(prev => [
       { ...entry, id: `log-${uuid()}`, round: currentRound },
-      ...prev.slice(0, 199),
+      ...prev,
     ]);
   }, [currentRound]);
 
-  useEffect(() => { combatLogRef.current = combatLog; }, [combatLog]);
+  useEffect(() => { combatLogRef.current = entries; }, [entries]);
   useEffect(() => { addLogEntryRef.current = addLogEntry; }, [addLogEntry]);
 
   return { combatLog, setCombatLog, addLogEntry, combatLogRef, addLogEntryRef };

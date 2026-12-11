@@ -1,9 +1,10 @@
 import React from 'react';
-import { Combatant, Encounter, MonsterTemplate, Player, Sound, Spell } from '../types';
+import { Combatant, Encounter, LogEntry, MonsterTemplate, Player, Sound, Spell, type CombatantUpdateOptions } from '../types';
 import { EditCombatantModal } from './EditCombatantModal';
 import { StatusManagerModal } from './StatusManagerModal';
 import { InitiativeModal } from './InitiativeModal';
-import { QuickActionModal } from './QuickActionModal';
+import { HpPad } from './HpPad';
+import { sortWithCompanions } from '../lib/combatantUtils';
 import { SaveEncounterModal } from './SaveEncounterModal';
 import { EditMonsterModal } from './EditMonsterModal';
 
@@ -12,7 +13,7 @@ interface ModalsContainerProps {
   setIsEditModalOpen: (open: boolean) => void;
   editingCombatant: Combatant | undefined;
   editingCombatantDisplayName?: string;
-  handleUpdateCombatant: (updated: Combatant) => void;
+  handleUpdateCombatant: (updated: Combatant, options?: CombatantUpdateOptions) => void;
   handleDeleteCombatant: (id: string) => void;
 
   isStatusModalOpen: boolean;
@@ -27,11 +28,12 @@ interface ModalsContainerProps {
 
   isQuickActionModalOpen: boolean;
   setIsQuickActionModalOpen: (open: boolean) => void;
-  quickActionCombatant: Combatant | undefined;
-  quickActionDisplayName?: string;
   quickActionCombatantId?: string | null;
   quickActionMode?: 'damage' | 'heal' | 'tempHp' | null;
   triggerConCheck?: (combatantId: string, dc: number) => void;
+  displayNames?: Map<string, string>;
+  activeCombatantId?: string;
+  addLogEntry?: (entry: Omit<LogEntry, 'id' | 'round' | 'timestamp'>) => void;
 
   isSaveEncounterModalOpen: boolean;
   setIsSaveEncounterModalOpen: (open: boolean) => void;
@@ -69,11 +71,12 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
 
   isQuickActionModalOpen,
   setIsQuickActionModalOpen,
-  quickActionCombatant,
-  quickActionDisplayName,
   quickActionCombatantId,
   quickActionMode,
   triggerConCheck,
+  displayNames,
+  activeCombatantId,
+  addLogEntry,
 
   isSaveEncounterModalOpen,
   setIsSaveEncounterModalOpen,
@@ -124,14 +127,17 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
         players={players}
         onAddPlayer={handleAddPlayerToEncounter}
       />
-      <QuickActionModal
+      <HpPad
         isOpen={isQuickActionModalOpen}
         onClose={() => setIsQuickActionModalOpen(false)}
-        combatant={quickActionCombatant || null}
-        displayName={quickActionDisplayName}
-        initialMode={quickActionMode ?? undefined}
+        combatants={sortWithCompanions(combatants)}
+        displayNames={displayNames}
+        initialTargetIds={quickActionCombatantId && combatants.some(c => c.id === quickActionCombatantId) ? [quickActionCombatantId] : []}
+        initialMode={quickActionMode === 'tempHp' ? 'temp' : quickActionMode ?? 'damage'}
+        activeCombatantId={activeCombatantId}
         onUpdate={handleUpdateCombatant}
-        onConcentrationCheck={(dc) => { if (quickActionCombatantId) triggerConCheck?.(quickActionCombatantId, dc); }}
+        onConcentrationCheck={(id, dc) => triggerConCheck?.(id, dc)}
+        addLogEntry={addLogEntry}
       />
       <SaveEncounterModal
         isOpen={isSaveEncounterModalOpen}

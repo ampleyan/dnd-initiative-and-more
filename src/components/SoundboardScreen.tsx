@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Square, Upload, Link, X, Music, Check, Library, Settings2, Search, Tag, Volume2, VolumeX, MoreHorizontal, ChevronRight, Youtube } from 'lucide-react';
+import { Plus, Play, Square, Upload, Link, X, Music, Check, Library, Settings2, Search, Tag, Volume2, VolumeX, MoreHorizontal, ChevronRight, Youtube } from 'lucide-react';
 import { Sound, Spell } from '../types';
 import { uuid } from '../lib/utils';
 import { CATEGORIES, categoryMeta, SoundCard, LibraryBrowser, CompactSoundList, DEFAULT_LIVE } from './soundboard';
@@ -36,6 +36,7 @@ interface Props {
   onMasterVolumeChange?: (v: number) => void;
   onMuteToggle?: (v: boolean) => void;
   playingIds: Set<string>;
+  encounterSoundIds?: string[];
   liveSettings: Record<string, import('../hooks/useSoundboard').LiveSettings>;
   onTogglePlay: (sound: Sound) => void;
   onStopAll: () => void;
@@ -48,9 +49,12 @@ export const SoundboardScreen: React.FC<Props> = ({
   sounds, spells = [], onAdd, onUpdate, onDelete, onRefresh,
   compact = false, masterVolume = 1.0, isMuted = false,
   onMasterVolumeChange, onMuteToggle,
-  playingIds, liveSettings, onTogglePlay, onStopAll, onPatchLive, onSetVolume, getPlaybackInfo
+  playingIds, encounterSoundIds = [], liveSettings, onTogglePlay, onStopAll, onPatchLive, onSetVolume, getPlaybackInfo
 }) => {
   const [activeCategory, setActiveCategory] = useState('all');
+  const [browseMode, setBrowseMode] = useState<'list' | 'tiles'>('list');
+  const encounterSounds = sounds.filter(sound => encounterSoundIds.includes(sound.id));
+  const favoriteSounds = sounds.filter(sound => sound.isFavorite === 1 && !encounterSoundIds.includes(sound.id));
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [isManageMode, setIsManageMode] = useState(false);
@@ -499,80 +503,22 @@ export const SoundboardScreen: React.FC<Props> = ({
       )}
 
       {/* Sound Board Grid */}
-      {visible.length === 0 && search.trim() ? (
-        <div className="flex flex-col items-center justify-center py-24 gap-4 text-outline/30">
-          <div className="w-14 h-14 rounded-full border-2 border-dashed border-current flex items-center justify-center">
-            <Music className="w-7 h-7" />
+      {([[encounterSounds, 'Encounter sounds'], [favoriteSounds, 'Favorites']] as const).map(([cues, title]) => cues.length > 0 && (
+        <section key={title} className="mb-4 space-y-2" aria-label={title}>
+          <h3 className="text-sm font-bold text-on-surface">{title}</h3>
+          <div className="flex flex-wrap gap-2">
+            {cues.map(sound => (
+              <button key={sound.id} type="button" aria-pressed={playingIds.has(sound.id)} onClick={() => onTogglePlay(sound)}
+                className="flex min-h-11 items-center gap-2 rounded-lg border border-outline-variant/30 bg-surface-container-high px-3 text-sm font-medium hover:border-primary aria-pressed:text-primary">
+                {playingIds.has(sound.id) ? <Square className="size-3" /> : <Play className="size-3" />} {sound.name}
+              </button>
+            ))}
           </div>
-          <p className="text-sm font-headline uppercase tracking-tighter">No local results</p>
-          <button
-            onClick={() => { setYtFallbackQuery(search.trim()); setShowLibrary(true); }}
-            className="flex items-center gap-2 px-4 py-2 bg-red-500/10 text-red-400 border border-red-500/20 rounded-xl text-xs font-bold hover:bg-red-500/20 transition-colors active:scale-95"
-          >
-            <Youtube className="w-3.5 h-3.5" />
-            Search YouTube for &ldquo;{search}&rdquo;
-          </button>
-        </div>
-      ) : visible.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-32 gap-4 text-outline/20">
-          <div className="w-16 h-16 rounded-full border-2 border-dashed border-current flex items-center justify-center">
-            <Music className="w-8 h-8" />
-          </div>
-          <p className="text-sm font-headline uppercase tracking-tighter">Empty Soundboard</p>
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {groupedVisible.map(([pack, groupSounds]) => (
-            <div key={pack}>
-              {(groupedVisible.length > 1 || pack !== '__other__') && (
-                <button
-                  onClick={() => toggleSection(pack)}
-                  className="flex items-center gap-3 mb-3 w-full group"
-                >
-                  <ChevronRight className={`w-3 h-3 text-outline/40 transition-transform duration-200 ${collapsedSections.has(pack) ? '' : 'rotate-90'}`} />
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-outline/50 capitalize">
-                    {pack === '__other__' ? 'Custom / Other' : pack.replace(/-/g, ' ')}
-                  </span>
-                  <div className="flex-1 h-px bg-outline/10" />
-                  <span className="text-[10px] text-outline/30 font-mono">{groupSounds.length}</span>
-                </button>
-              )}
-              {!collapsedSections.has(pack) && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3">
-                  {groupSounds.map(sound => {
-                    const isPlaying = playingIds.has(sound.id);
-                    const cat = categoryMeta(sound.category);
-                    const spell = linkedSpell(sound);
-                    const live: LiveSettings = liveSettings[sound.id] ?? DEFAULT_LIVE;
-
-                    return (
-                      <SoundCard
-                        key={sound.id}
-                        sound={sound}
-                        spells={spells}
-                        isPlaying={isPlaying}
-                        live={live}
-                        isManageMode={isManageMode}
-                        cat={cat}
-                        linkedSpell={spell}
-                        playbackError={getPlaybackInfo?.(sound.id)?.error}
-                        onTogglePlay={onTogglePlay}
-                        onVolumeChange={handleVolumeChange}
-                        onPatchLive={onPatchLive}
-                        onDelete={onDelete}
-                        onUpdate={onUpdate}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+        </section>
+      ))}
       {/* Now Playing bar */}
       {playingIds.size > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 px-4 py-2.5 bg-surface-container-highest/95 backdrop-blur-md border border-primary/20 rounded-2xl shadow-2xl shadow-black/40 max-w-2xl w-full">
+        <div className="mb-4 flex items-center gap-2 px-4 py-2.5 bg-surface-container-highest/95 backdrop-blur-md border border-primary/20 rounded-2xl w-full">
           <Volume2 className="w-4 h-4 text-primary shrink-0 animate-pulse" />
           <div className="flex items-center gap-2 flex-1 min-w-0 overflow-x-auto scrollbar-none">
             {sounds.filter(s => playingIds.has(s.id)).map(s => {
@@ -622,6 +568,100 @@ export const SoundboardScreen: React.FC<Props> = ({
           </button>
         </div>
       )}
+      {visible.length > 0 && !isManageMode && (
+        <div className="mb-3 flex justify-end">
+          <button type="button" aria-pressed={browseMode === 'tiles'} onClick={() => setBrowseMode(mode => mode === 'list' ? 'tiles' : 'list')}
+            className="min-h-11 rounded-lg px-3 text-sm text-primary hover:bg-primary/10">
+            {browseMode === 'list' ? 'Show tiles' : 'Show list'}
+          </button>
+        </div>
+      )}
+      {visible.length === 0 && search.trim() ? (
+        <div className="flex flex-col items-center justify-center py-24 gap-4 text-outline/30">
+          <div className="w-14 h-14 rounded-full border-2 border-dashed border-current flex items-center justify-center">
+            <Music className="w-7 h-7" />
+          </div>
+          <p className="text-sm font-headline uppercase tracking-tighter">No local results</p>
+          <button
+            onClick={() => { setYtFallbackQuery(search.trim()); setShowLibrary(true); }}
+            className="flex items-center gap-2 px-4 py-2 bg-red-500/10 text-red-400 border border-red-500/20 rounded-xl text-xs font-bold hover:bg-red-500/20 transition-colors active:scale-95"
+          >
+            <Youtube className="w-3.5 h-3.5" />
+            Search YouTube for &ldquo;{search}&rdquo;
+          </button>
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-32 gap-4 text-outline/20">
+          <div className="w-16 h-16 rounded-full border-2 border-dashed border-current flex items-center justify-center">
+            <Music className="w-8 h-8" />
+          </div>
+          <p className="text-sm font-headline uppercase tracking-tighter">Empty Soundboard</p>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {groupedVisible.map(([pack, groupSounds]) => (
+            <div key={pack}>
+              {(groupedVisible.length > 1 || pack !== '__other__') && (
+                <button
+                  onClick={() => toggleSection(pack)}
+                  className="flex items-center gap-3 mb-3 w-full group"
+                >
+                  <ChevronRight className={`w-3 h-3 text-outline/40 transition-transform duration-200 ${collapsedSections.has(pack) ? '' : 'rotate-90'}`} />
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-outline/50 capitalize">
+                    {pack === '__other__' ? 'Custom / Other' : pack.replace(/-/g, ' ')}
+                  </span>
+                  <div className="flex-1 h-px bg-outline/10" />
+                  <span className="text-[10px] text-outline/30 font-mono">{groupSounds.length}</span>
+                </button>
+              )}
+              {!collapsedSections.has(pack) && browseMode === 'list' && !isManageMode && (
+                <ul className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                  {groupSounds.map(sound => (
+                    <li key={sound.id}>
+                      <button type="button" aria-pressed={playingIds.has(sound.id)} onClick={() => onTogglePlay(sound)}
+                        className="flex min-h-11 w-full items-center gap-3 rounded-lg bg-surface-container-low px-3 text-left text-sm hover:bg-surface-container-high aria-pressed:text-primary">
+                        {playingIds.has(sound.id) ? <Square className="size-4 shrink-0" /> : <Play className="size-4 shrink-0" />}
+                        <span className="min-w-0 flex-1 truncate">{sound.name}</span>
+                        <span className="text-xs capitalize text-on-surface-variant">{sound.category}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!collapsedSections.has(pack) && (browseMode === 'tiles' || isManageMode) && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3">
+                  {groupSounds.map(sound => {
+                    const isPlaying = playingIds.has(sound.id);
+                    const cat = categoryMeta(sound.category);
+                    const spell = linkedSpell(sound);
+                    const live: LiveSettings = liveSettings[sound.id] ?? DEFAULT_LIVE;
+
+                    return (
+                      <SoundCard
+                        key={sound.id}
+                        sound={sound}
+                        spells={spells}
+                        isPlaying={isPlaying}
+                        live={live}
+                        isManageMode={isManageMode}
+                        cat={cat}
+                        linkedSpell={spell}
+                        playbackError={getPlaybackInfo?.(sound.id)?.error}
+                        onTogglePlay={onTogglePlay}
+                        onVolumeChange={handleVolumeChange}
+                        onPatchLive={onPatchLive}
+                        onDelete={onDelete}
+                        onUpdate={onUpdate}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
     </div>
   );
 };

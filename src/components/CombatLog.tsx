@@ -85,7 +85,7 @@ export const CombatLog: React.FC<CombatLogProps> = ({ entries }) => {
           "flex items-start gap-2 py-1 text-[11px]",
           e.type === 'round_start' && "border-t border-outline-variant/10 pt-2 mt-1"
         )}>
-          <span className="shrink-0 font-mono text-[9px] text-outline/50 w-14 text-right">{e.type === 'round_start' ? '' : `R${e.round}`}</span>
+          <span className="shrink-0 font-mono text-[10px] text-outline/50 w-14 text-right">{e.type === 'round_start' ? '' : `R${e.round}`}</span>
           <span className={cn("shrink-0", EVENT_COLOR[e.type] ?? 'text-outline')}>{EVENT_LABEL[e.type]}</span>
           <span className="text-on-surface/70">{formatEntry(e)}</span>
         </div>

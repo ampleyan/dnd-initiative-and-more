@@ -7,15 +7,16 @@ function sanitizeHtml(html: string): string {
     .replace(/\bon\w+\s*=/gi, 'data-removed=')
     .replace(/javascript:/gi, '');
 }
-import { X, Sparkles, Zap, Edit2, Swords, Users, Shield, ChevronDown, ChevronRight, BookOpen } from 'lucide-react';
+import { X, Sparkles, Zap, Edit2, Swords, Users, Shield, ChevronDown, ChevronRight, BookOpen, Tag } from 'lucide-react';
 import { FoundryJournalPicker } from './FoundryJournalPicker';
 import { cn, clean5eTags } from '../lib/utils';
 import { getSpellIcon } from '../lib/spellIcons';
 import { Combatant, MonsterAction, Spell, EncounterNotes } from '../types';
-import { getSpellSaveDc } from '../lib/combatantUtils';
+import { getSpellSaveDc, hpTone } from '../lib/combatantUtils';
 import { CR_TABLE } from '../constants/crTable';
 import { AvatarImg } from './AvatarImg';
 import { CONDITIONS } from '../constants';
+import { CONDITION_TONE_CLASS, conditionTone } from '../lib/conditionTone';
 
 type ActionTab = 'attacks' | 'abilities' | 'spells';
 
@@ -55,7 +56,7 @@ const SPELL_TYPE_STYLE: Record<SpellType, { label: string; cls: string; title: s
   save:    { label: 'SAV',  cls: 'bg-amber-500/20 text-amber-400',  title: 'Targets must make a saving throw' },
   heal:    { label: 'HEL',  cls: 'bg-emerald-500/20 text-emerald-400', title: 'Restores hit points' },
   buff:    { label: 'BUFF', cls: 'bg-sky-500/20 text-sky-400',      title: 'Buffs / support effect' },
-  utility: { label: 'UTIL', cls: 'bg-white/5 text-outline/50',      title: 'Utility / other' },
+  utility: { label: 'UTIL', cls: 'bg-white/5 text-on-surface-variant',      title: 'Utility / other' },
 };
 
 const SPELL_TARGET_STYLE: Record<SpellTarget, { label: string; cls: string; title: string } | null> = {
@@ -112,17 +113,17 @@ function ActionRow({
           {actionStats && (actionStats.hit || actionStats.damage || actionStats.dc) && (
             <div className="flex items-center gap-0.5 shrink-0">
               {actionStats.hit && (
-                <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-400 leading-none" title="Attack bonus">
+                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-400 leading-none" title="Attack bonus">
                   {actionStats.hit}
                 </span>
               )}
               {actionStats.damage && (
-                <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 leading-none" title="Damage">
+                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 leading-none" title="Damage">
                   {actionStats.damage}
                 </span>
               )}
               {actionStats.dc && (
-                <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-400 leading-none" title="Save DC">
+                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-400 leading-none" title="Save DC">
                   {actionStats.dc}
                 </span>
               )}
@@ -134,7 +135,7 @@ function ActionRow({
             <div className="flex items-center gap-0.5 shrink-0">
               {spellData && (
                   <span
-                    className="text-[9px] font-black px-1.5 py-0.5 rounded bg-white/5 text-outline/50 leading-none"
+                    className="text-[10px] font-black px-1.5 py-0.5 rounded bg-white/5 text-on-surface-variant leading-none"
                     title={spellData.level === 0 ? 'Cantrip' : `Level ${spellData.level} spell slot`}
                   >
                     {spellData.level === 0 ? '∞' : spellData.level}
@@ -142,7 +143,7 @@ function ActionRow({
                 )}
                 {meta.isConcentration && (
                   <span
-                    className="text-[9px] font-black px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-400 leading-none"
+                    className="text-[10px] font-black px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-400 leading-none"
                     title="Requires concentration"
                   >
                     C
@@ -150,7 +151,7 @@ function ActionRow({
                 )}
                 {typeStyle && meta.type !== 'utility' && (
                   <span
-                    className={cn('text-[9px] font-black px-1.5 py-0.5 rounded leading-none', typeStyle.cls)}
+                    className={cn('text-[10px] font-black px-1.5 py-0.5 rounded leading-none', typeStyle.cls)}
                     title={typeStyle.title}
                   >
                     {typeStyle.label}
@@ -158,7 +159,7 @@ function ActionRow({
                 )}
                 {targetStyle && (
                   <span
-                    className={cn('text-[9px] font-black px-1.5 py-0.5 rounded leading-none', targetStyle.cls)}
+                    className={cn('text-[10px] font-black px-1.5 py-0.5 rounded leading-none', targetStyle.cls)}
                     title={targetStyle.title}
                   >
                     {targetStyle.label}
@@ -169,13 +170,13 @@ function ActionRow({
 
           {hasContent ? (
             open
-              ? <ChevronDown  className="w-3 h-3 text-outline/40 shrink-0" />
-              : <ChevronRight className="w-3 h-3 text-outline/40 shrink-0" />
+              ? <ChevronDown  className="w-3 h-3 text-on-surface-variant shrink-0" />
+              : <ChevronRight className="w-3 h-3 text-on-surface-variant shrink-0" />
           ) : null}
         </button>
         <button
           onClick={onUse}
-          className={cn('text-[9px] font-bold shrink-0 px-1.5 py-0.5 rounded transition-colors',
+          className={cn('text-[10px] font-bold shrink-0 px-1.5 py-0.5 rounded transition-colors',
             category === 'spell'   ? 'text-violet-400 hover:bg-violet-400/10' :
             category === 'ability' ? 'text-amber-400 hover:bg-amber-400/10'  :
                                      'text-rose-400 hover:bg-rose-400/10'
@@ -189,17 +190,17 @@ function ActionRow({
           {spellData && (
             <>
               <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                <span className="text-[10px] font-black text-outline/60 uppercase tracking-wide">
+                <span className="text-[10px] font-black text-on-surface-variant uppercase tracking-wide">
                   {spellData.level === 0 ? 'Cantrip' : `Level ${spellData.level}`} · {spellData.school}
                 </span>
                 {meta?.isConcentration && (
-                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-400">◎ Concentration</span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-400">Concentration</span>
                 )}
                 {typeStyle && meta?.type !== 'utility' && (
-                  <span className={cn('text-[9px] font-bold px-1.5 py-0.5 rounded-full', typeStyle.cls)}>{typeStyle.title}</span>
+                  <span className={cn('text-[10px] font-bold px-1.5 py-0.5 rounded-full', typeStyle.cls)}>{typeStyle.title}</span>
                 )}
                 {targetStyle && (
-                  <span className={cn('text-[9px] font-bold px-1.5 py-0.5 rounded-full', targetStyle.cls)}>{targetStyle.title}</span>
+                  <span className={cn('text-[10px] font-bold px-1.5 py-0.5 rounded-full', targetStyle.cls)}>{targetStyle.title}</span>
                 )}
               </div>
               <div className="grid grid-cols-2 gap-x-2 gap-y-1">
@@ -210,7 +211,7 @@ function ActionRow({
                   { label: 'Components', value: spellData.components },
                 ].map(({ label, value }) => value ? (
                   <div key={label}>
-                    <p className="text-[9px] text-outline uppercase tracking-widest">{label}</p>
+                    <p className="text-[10px] text-outline uppercase tracking-widest">{label}</p>
                     <p className="text-[11px] text-on-surface-variant leading-tight truncate">{value}</p>
                   </div>
                 ) : null)}
@@ -221,7 +222,7 @@ function ActionRow({
               />
               {spellData.higherLevels && (
                 <div className="pt-1 border-t border-white/5">
-                  <p className="text-[9px] font-bold text-outline uppercase tracking-widest mb-0.5">At Higher Levels</p>
+                  <p className="text-[10px] font-bold text-outline uppercase tracking-widest mb-0.5">At Higher Levels</p>
                   <p className="text-[11px] text-outline/70 leading-relaxed">{clean5eTags(spellData.higherLevels)}</p>
                 </div>
               )}
@@ -270,6 +271,7 @@ interface RightSidebarProps {
   setIsEditModalOpen: (open: boolean) => void;
   setIsStatusModalOpen: (open: boolean) => void;
   setQuickActionCombatantId: (id: string) => void;
+  setQuickActionMode?: (mode: 'damage' | 'heal' | 'tempHp') => void;
   setIsQuickActionModalOpen: (open: boolean) => void;
   currentEncounterId: string | null;
   activeTab: string;
@@ -298,6 +300,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   setIsStatusModalOpen,
   setQuickActionCombatantId,
   setIsQuickActionModalOpen,
+  setQuickActionMode,
   currentEncounterId,
   activeTab,
   onUseAction,
@@ -328,6 +331,17 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   React.useEffect(() => {
     setEditingHp(false);
   }, [displayedCombatant?.id]);
+
+  React.useEffect(() => {
+    if (!isEncounterView || !isMobileOpen || !onMobileClose) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[aria-modal="true"]')) {
+        onMobileClose();
+      }
+    };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [isEncounterView, isMobileOpen, onMobileClose]);
 
   if (!isEncounterView) return null;
 
@@ -378,6 +392,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     return (a as number) - (b as number);
   });
 
+
   return (
     <>
       {isMobileOpen && (
@@ -389,17 +404,18 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     <aside id="combatant-details" aria-label="Combatant details" className={cn(
       "bg-surface-container-lowest border-outline-variant/15 flex-col lg:flex lg:w-64 xl:w-72 2xl:w-80 lg:border-l lg:h-full lg:sticky lg:top-0",
       isMobileOpen
-        ? "max-lg:flex max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-[60] max-lg:h-[80dvh] max-lg:w-full max-lg:rounded-t-2xl max-lg:border-t pb-safe"
+        ? "flex shrink-0 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-[60] max-lg:h-[80dvh] max-lg:w-full max-lg:rounded-t-2xl max-lg:border-t max-lg:shadow-2xl pb-safe"
         : "max-lg:hidden"
     )}>
       {isMobileOpen && (
-        <div className="flex justify-end border-b border-outline/10 px-2 lg:hidden">
-          <button type="button" onClick={onMobileClose} className="min-h-11 rounded-lg px-3 text-sm text-outline hover:text-on-surface">
-            Close details
+        <div className="flex items-center justify-between border-b border-outline-variant px-3 lg:hidden">
+          <span className="text-sm font-bold text-on-surface">Details</span>
+          <button type="button" onClick={onMobileClose} aria-label="Close details" className="grid min-h-11 min-w-11 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface">
+            <X className="size-5" />
           </button>
         </div>
       )}
-      <div className="flex flex-col h-full overflow-hidden">
+      <div className="flex flex-col flex-1 min-h-0 h-full overflow-hidden">
         {/* Details / Notes tab toggle */}
         <div className="flex border-b border-outline/10 shrink-0">
           <button
@@ -407,7 +423,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             className={`flex-1 min-h-11 py-1.5 text-xs font-bold transition-colors ${
               sidebarView === 'details'
                 ? 'text-on-surface border-b-2 border-primary'
-                : 'text-outline/60 hover:text-on-surface'
+                : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
             Details
@@ -417,7 +433,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             className={`flex-1 min-h-11 py-1.5 text-xs font-bold transition-colors relative ${
               sidebarView === 'notes'
                 ? 'text-on-surface border-b-2 border-primary'
-                : 'text-outline/60 hover:text-on-surface'
+                : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
             Notes
@@ -431,11 +447,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   {!notesLoaded && <p role="status" className="text-xs text-outline">Loading encounter notes…</p>}
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-[9px] font-black uppercase tracking-widest text-outline">General</span>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-outline">General</span>
                       <button
                         onClick={() => setShowJournalPicker(true)}
                         title="Import from Foundry journal"
-                        className="flex items-center gap-1 text-[9px] text-outline/50 hover:text-amber-400 transition-colors"
+                        className="flex items-center gap-1 text-[10px] text-on-surface-variant hover:text-amber-400 transition-colors"
                       >
                         <BookOpen className="w-3 h-3" />
                         Foundry
@@ -451,7 +467,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   </div>
 
                   <div>
-                    <span className="text-[9px] font-black uppercase tracking-widest text-outline block mb-2">Rounds</span>
+                    <span className="text-[10px] font-black uppercase tracking-widest text-outline block mb-2">Rounds</span>
                     <div className="space-y-2">
                       {encounterNotes.rounds
                         .slice()
@@ -507,7 +523,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                                 const updated = encounterNotes.rounds.filter(r => r.round !== rn.round);
                                 onUpdateNotes({ ...encounterNotes, rounds: updated });
                               }}
-                              className="text-outline/40 hover:text-error transition-colors mt-1 shrink-0"
+                              className="text-on-surface-variant hover:text-error transition-colors mt-1 shrink-0"
                               title="Remove round"
                             >
                               ×
@@ -525,7 +541,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           rounds: [...encounterNotes.rounds, { round: maxRound + 1, text: '' }],
                         });
                       }}
-                      className="mt-2 w-full py-1 text-xs text-outline/60 hover:text-on-surface border border-dashed border-outline/20 hover:border-outline/40 rounded-lg transition-colors"
+                      className="mt-2 w-full py-1 text-xs text-on-surface-variant hover:text-on-surface border border-dashed border-outline/20 hover:border-outline/40 rounded-lg transition-colors"
                     >
                       + Add round
                     </button>
@@ -539,7 +555,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="flex flex-col flex-1 min-h-0"
+                className="flex flex-col flex-1 min-h-0 overflow-y-auto custom-scrollbar"
               >
               {/* Header */}
               <div className="p-2.5 shrink-0">
@@ -551,7 +567,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     </h2>
                     <p className="text-primary font-label text-[10px] uppercase truncate">{displayedCombatant.subtitle}</p>
                   </div>
-                  <button onClick={() => setSelectedCombatantId(null)} className="text-outline hover:text-on-surface transition-colors shrink-0">
+                  <button type="button" onClick={() => setSelectedCombatantId(null)} aria-label="Clear selected combatant" className="hidden lg:block text-outline hover:text-on-surface transition-colors shrink-0">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
@@ -566,7 +582,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     {/* HP */}
                     <div>
                       <div className="flex justify-between items-baseline mb-0.5">
-                        <span className="text-[9px] font-bold text-outline uppercase tracking-wider">HP</span>
+                        <span className="text-[10px] font-bold text-outline uppercase tracking-wider">HP</span>
                         <span className="text-[11px] font-bold tabular-nums flex items-baseline gap-0.5">
                           {editingHp ? (
                             <input
@@ -594,7 +610,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                               {displayedCombatant.hp.current}
                             </button>
                           )}
-                          <span className="text-outline/50">/{displayedCombatant.hp.max}</span>
+                          <span className="text-on-surface-variant">/{displayedCombatant.hp.max}</span>
                           {(displayedCombatant.tempHp ?? 0) > 0 && (
                             <span className="text-sky-400 ml-0.5">+{displayedCombatant.tempHp}</span>
                           )}
@@ -602,9 +618,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       </div>
                       <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
                         <div
-                          className={cn('h-full rounded-full transition-all duration-500',
-                            displayedCombatant.hp.current / displayedCombatant.hp.max < 0.3 ? 'bg-error' : 'bg-primary'
-                          )}
+                          className={cn('h-full rounded-full transition-all duration-500', {
+                            healthy: 'bg-emerald-400', wounded: 'bg-amber-400', critical: 'bg-red-400', down: 'bg-red-400',
+                          }[hpTone(displayedCombatant)])}
                           style={{ width: `${Math.max(0, Math.min(100, (displayedCombatant.hp.current / displayedCombatant.hp.max) * 100))}%` }}
                         />
                       </div>
@@ -612,13 +628,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     {/* AC + Speed */}
                     <div className="flex gap-1.5">
                       <div className="flex items-center gap-1 bg-white/5 rounded-md px-2 py-1 flex-1">
-                        <Shield className="w-2.5 h-2.5 text-outline/50 shrink-0" />
+                        <Shield className="w-2.5 h-2.5 text-on-surface-variant shrink-0" />
                         <span className="text-[11px] font-bold">{displayedCombatant.ac}</span>
-                        <span className="text-[8px] text-outline/40 ml-0.5">AC</span>
+                        <span className="text-[10px] text-on-surface-variant ml-0.5">AC</span>
                       </div>
                       {displayedCombatant.speed && (
                         <div className="flex items-center gap-1 bg-white/5 rounded-md px-2 py-1 flex-1 min-w-0">
-                          <span className="text-[8px] text-outline/40 shrink-0">SPD</span>
+                          <span className="text-[10px] text-on-surface-variant shrink-0">SPD</span>
                           <span className="text-[10px] font-bold truncate">{displayedCombatant.speed}</span>
                         </div>
                       )}
@@ -626,33 +642,47 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   </div>
                 </div>
 
-                {displayedCombatant.type === 'player' && Object.entries(displayedCombatant.spellSlots ?? {})
-                  .sort(([a], [b]) => Number(a) - Number(b))
-                  .filter(([, slot]) => !!slot && slot.total > 0)
-                  .map(([level, slot]) => slot ? (
-                    <div key={level} className="mb-1.5 flex items-center gap-1.5 rounded-lg border border-violet-400/25 bg-violet-400/10 px-2 py-1" role="group" aria-label={`Level ${level} spell slots`}>
-                      <span className="text-[9px] font-black text-violet-300 shrink-0">Lvl {level}</span>
-                      <div className="flex flex-wrap gap-0.5">
-                        {Array.from({ length: slot.total }, (_, i) => {
-                          const available = i < slot.total - slot.used;
-                          const label = `${available ? 'Spend' : 'Restore'} level ${level} spell slot ${i + 1}`;
-                          return (
-                            <button
-                              key={i}
-                              type="button"
-                              aria-label={label}
-                              title={label}
-                              onClick={() => onUpdate?.({ ...displayedCombatant, spellSlots: { ...displayedCombatant.spellSlots, [level]: { ...slot, used: Math.max(0, Math.min(slot.total, slot.used + (available ? 1 : -1))) } } })}
-                              className="flex h-5 w-5 items-center justify-center rounded hover:bg-violet-400/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300"
-                            >
-                              <span className={cn('h-2.5 w-2.5 rounded-full border border-violet-400', available && 'bg-violet-400')} />
-                            </button>
-                          );
-                        })}
+                {displayedCombatant.type === 'player' && (() => {
+                  const slots = Object.entries(displayedCombatant.spellSlots ?? {})
+                    .sort(([a], [b]) => Number(a) - Number(b))
+                    .filter(([, slot]) => !!slot && slot.total > 0);
+                  if (slots.length === 0) return null;
+                  return (
+                    <div className="mb-1.5" role="group" aria-label="Spell slots">
+                      <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">Spell slots</p>
+                      {/* One compact chip per level that wraps: the level numeral, then a pip per slot.
+                          Each pip is a full-height (44px) tap target; filled = available. */}
+                      <div className="flex flex-wrap gap-1">
+                        {slots.map(([level, slot]) => slot ? (
+                          <div
+                            key={level}
+                            role="group"
+                            aria-label={`Level ${level}: ${slot.total - slot.used} of ${slot.total} slots left`}
+                            className={cn('flex h-11 items-center rounded-lg border pl-2 pr-0.5', slot.used >= slot.total ? 'border-outline-variant bg-transparent' : 'border-violet-400/30 bg-violet-400/10')}
+                          >
+                            <span className={cn('mr-0.5 font-headline text-sm font-black tabular-nums', slot.used >= slot.total ? 'text-on-surface-variant' : 'text-violet-200')}>{level}</span>
+                            {Array.from({ length: slot.total }, (_, i) => {
+                              const available = i < slot.total - slot.used;
+                              const label = `${available ? 'Spend' : 'Restore'} level ${level} spell slot`;
+                              return (
+                                <button
+                                  key={i}
+                                  type="button"
+                                  aria-label={label}
+                                  title={label}
+                                  onClick={() => onUpdate?.({ ...displayedCombatant, spellSlots: { ...displayedCombatant.spellSlots, [level]: { ...slot, used: Math.max(0, Math.min(slot.total, slot.used + (available ? 1 : -1))) } } })}
+                                  className="grid h-11 w-4 place-items-center rounded focus-visible:outline-2 focus-visible:outline-violet-300"
+                                >
+                                  <span className={cn('size-2.5 rounded-full border border-violet-400', available && 'bg-violet-400')} />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : null)}
                       </div>
-                      <span className="ml-auto text-[9px] font-bold text-violet-200/70">{slot.total - slot.used}/{slot.total}</span>
                     </div>
-                  ) : null)}
+                  );
+                })()}
 
                 {/* Vulnerabilities / Resistances / Immunities */}
                 {displayedCombatant.type !== 'player' && (() => {
@@ -663,7 +693,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   if (!vuln.length && !res.length && !dimm.length && !cimm.length) {
                      return (
                        <div className="mb-2 px-2.5 py-1.5 rounded-lg border border-white/5 bg-white/2 flex items-center gap-1.5">
-                         <span className="text-[9px] text-outline/30 uppercase tracking-widest font-semibold">No damage traits</span>
+                         <span className="text-[10px] text-on-surface-variant uppercase tracking-widest font-semibold">No damage traits</span>
                        </div>
                      );
                    }
@@ -671,7 +701,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     <div className="mb-2 rounded-xl overflow-hidden border border-white/8 divide-y divide-white/5">
                       {vuln.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 px-2.5 py-2 bg-rose-500/10">
-                          <span className="text-[9px] font-black uppercase tracking-widest text-rose-400 shrink-0">V</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-rose-400 shrink-0">V</span>
                           <div className="flex flex-wrap gap-1">
                             {vuln.map(v => <span key={v} className="px-2 py-0.5 rounded-md text-[11px] font-bold text-rose-200 bg-rose-500/25 capitalize">{v}</span>)}
                           </div>
@@ -679,7 +709,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       )}
                       {res.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 px-2.5 py-2 bg-sky-500/10">
-                          <span className="text-[9px] font-black uppercase tracking-widest text-sky-400 shrink-0">R</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-sky-400 shrink-0">R</span>
                           <div className="flex flex-wrap gap-1">
                             {res.map(r => <span key={r} className="px-2 py-0.5 rounded-md text-[11px] font-bold text-sky-200 bg-sky-500/25 capitalize">{r}</span>)}
                           </div>
@@ -687,7 +717,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       )}
                       {dimm.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 px-2.5 py-2 bg-purple-500/10">
-                          <span className="text-[9px] font-black uppercase tracking-widest text-purple-400 shrink-0">I</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-purple-400 shrink-0">I</span>
                           <div className="flex flex-wrap gap-1">
                             {dimm.map(i => <span key={i} className="px-2 py-0.5 rounded-md text-[11px] font-bold text-purple-200 bg-purple-500/25 capitalize">{i}</span>)}
                           </div>
@@ -695,7 +725,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       )}
                       {cimm.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 px-2.5 py-2 bg-amber-500/10">
-                          <span className="text-[9px] font-black uppercase tracking-widest text-amber-400 shrink-0">C</span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-amber-400 shrink-0">C</span>
                           <div className="flex flex-wrap gap-1">
                             {cimm.map(i => <span key={i} className="px-2 py-0.5 rounded-md text-[11px] font-bold text-amber-200 bg-amber-500/25 capitalize">{i}</span>)}
                           </div>
@@ -710,12 +740,12 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   <div className="grid grid-cols-6 gap-px mb-2 bg-white/3 rounded-lg overflow-hidden border border-white/5">
                     {(['str','dex','con','int','wis','cha'] as const).map(stat => {
                       const val = displayedCombatant.stats[stat];
-                      const mod = Math.floor((val - 10) / 2);
+                      const mod = Number.isFinite(val) ? Math.floor((val - 10) / 2) : null;
                       return (
                         <div key={stat} className="text-center py-1 bg-surface-container-low">
-                          <p className="text-[7px] font-bold text-outline/40 uppercase tracking-wide">{stat}</p>
-                          <p className="text-[11px] font-bold text-on-surface leading-tight">{val}</p>
-                          <p className="text-[9px] text-outline/60">{mod >= 0 ? '+' : ''}{mod}</p>
+                          <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wide">{stat}</p>
+                          <p className="text-[11px] font-bold text-on-surface leading-tight">{val ?? "—"}</p>
+                          <p className="text-[10px] text-on-surface-variant">{mod === null ? '' : mod >= 0 ? `+${mod}` : mod}</p>
                         </div>
                       );
                     })}
@@ -724,7 +754,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
                 {/* Combat stats: CR (editable) + derived stats + spell casting info */}
                 {(() => {
-                  const crMatch = displayedCombatant.subtitle.match(/\bCR\s+([\d\/]+)/i);
+                  const crMatch = displayedCombatant.subtitle?.match(/\bCR\s+([\d\/]+)/i);
                   const crKey = crMatch ? crMatch[1] : null;
                   const crStats = crKey ? CR_TABLE[crKey] : null;
                   const { dc: spellDc, attackBonus } = parseSpellcastingInfo(displayedCombatant);
@@ -759,13 +789,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     }
                   };
 
-                  if (derivedItems.length === 0 && !displayedCombatant.subtitle.match(/\bCR\b/i) && displayedCombatant.type !== 'monster') return null;
+                  if (derivedItems.length === 0 && !displayedCombatant.subtitle?.match(/\bCR\b/i) && displayedCombatant.type !== 'monster') return null;
 
                   return (
                     <div className="mb-2 space-y-1">
                       {/* CR row */}
                       <div className="flex items-center gap-1.5 bg-white/3 rounded-lg border border-white/5 px-2 py-1">
-                        <span className="text-[7px] font-bold text-outline/40 uppercase tracking-wide shrink-0">CR</span>
+                        <span className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wide shrink-0">CR</span>
                         <select
                           value={crKey ?? ''}
                           onChange={e => handleCrChange(e.target.value)}
@@ -778,7 +808,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           ))}
                         </select>
                         {crStats && (
-                          <span className="text-[9px] text-outline/30 shrink-0">{crStats.xp.toLocaleString()} XP</span>
+                          <span className="text-[10px] text-on-surface-variant shrink-0">{crStats.xp.toLocaleString()} XP</span>
                         )}
                       </div>
                       {/* Derived stats */}
@@ -787,7 +817,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           style={{ gridTemplateColumns: `repeat(${Math.min(derivedItems.length, 5)}, 1fr)` }}>
                           {derivedItems.map(({ label, value }) => (
                             <div key={label} className="text-center py-1 bg-surface-container-low">
-                              <p className="text-[7px] font-bold text-outline/40 uppercase tracking-wide leading-tight">{label}</p>
+                              <p className="text-[10px] font-bold text-on-surface-variant uppercase tracking-wide leading-tight">{label}</p>
                               <p className="text-[11px] font-bold text-violet-300 leading-tight">{value}</p>
                             </div>
                           ))}
@@ -803,7 +833,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     {displayedCombatant.conditions.map(cId => {
                       const condition = CONDITIONS.find(c => c.id === cId);
                       return condition ? (
-                        <span key={cId} className={cn('px-1.5 py-0.5 rounded-full text-[9px] font-bold text-white', condition.color)}>
+                        <span key={cId} className={cn('rounded-md border px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide', CONDITION_TONE_CLASS[conditionTone(cId)])}>
                           {condition.name}
                         </span>
                       ) : null;
@@ -815,29 +845,27 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 {/* Class Features */}
                 {Object.keys(displayedCombatant.featureUses ?? {}).length > 0 && (
                   <div className="mb-1.5 px-0 py-1 border-t border-outline-variant/10">
-                    <span className="text-[9px] font-black uppercase tracking-widest text-outline block mb-1">Class Features</span>
+                    <span className="text-[10px] font-black uppercase tracking-widest text-outline block mb-1">Class Features</span>
                     <div className="space-y-1">
                       {Object.entries(displayedCombatant.featureUses ?? {}).map(([featureId, feat]) => {
                         if (!feat) return null;
                         const remaining = feat.total - feat.used;
                         return (
                           <div key={featureId} className="flex items-center gap-1.5">
-                            <span className="text-[9px] text-outline/60 truncate flex-1 min-w-0" title={feat.name}>{feat.name}</span>
-                            <div className="flex gap-0.5 flex-wrap shrink-0">
+                            <span className="text-[10px] text-on-surface-variant truncate flex-1 min-w-0" title={feat.name}>{feat.name}</span>
+                            <div className="flex shrink-0 flex-wrap gap-0.5" aria-hidden="true">
                               {Array.from({ length: feat.total }).map((_, i) => (
-                                <button
-                                  key={i}
-                                  onClick={() => onUseFeature?.(displayedCombatant.id, featureId)}
-                                  className={`w-3.5 h-3.5 rounded-sm border transition-all ${
-                                    i < remaining
-                                      ? 'bg-amber-500/70 border-amber-500/50 hover:bg-error/70 hover:border-error/50'
-                                      : 'bg-transparent border-outline/20 hover:border-amber-500/30'
-                                  }`}
-                                  title={i < remaining ? `Use ${feat.name}` : 'Used'}
-                                />
+                                <span key={i} className={cn('size-2.5 rounded-sm border', i < remaining ? 'border-amber-400/60 bg-amber-400/70' : 'border-outline/30')} />
                               ))}
                             </div>
-                            <span className="text-[9px] text-outline/40 shrink-0">{remaining}/{feat.total}</span>
+                            <span className="shrink-0 text-[10px] tabular-nums text-on-surface-variant">{remaining}/{feat.total}</span>
+                            <button
+                              type="button"
+                              disabled={remaining <= 0}
+                              onClick={() => onUseFeature?.(displayedCombatant.id, featureId)}
+                              aria-label={`Use ${feat.name}`}
+                              className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-semibold text-on-surface hover:bg-surface-container-high disabled:opacity-40"
+                            >Use</button>
                           </div>
                         );
                       })}
@@ -845,41 +873,39 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   </div>
                 )}
 
-                {/* Compact action row */}
-                <div className="flex items-center gap-1.5 mb-1.5">
+                {/* Compact action row: labelled, 44px, neutral except the damage action */}
+                <div className="mb-1.5 grid grid-cols-2 gap-1.5">
                   <button
-                    onClick={() => { setQuickActionCombatantId(displayedCombatant.id); setIsQuickActionModalOpen(true); }}
-                    title="Damage / Heal"
-                    className="p-1.5 bg-error/10 border border-error/20 rounded-lg hover:bg-error/20 transition-all"
+                    onClick={() => { setQuickActionMode?.('damage'); setQuickActionCombatantId(displayedCombatant.id); setIsQuickActionModalOpen(true); }}
+                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-red-400/40 bg-red-400/10 text-xs font-bold text-red-200 transition-colors hover:bg-red-400/20"
                   >
-                    <Swords className="w-3.5 h-3.5 text-error" />
-                  </button>
-                  <button
-                    onClick={() => { setEditingCombatantId(displayedCombatant.id); setIsEditModalOpen(true); }}
-                    title="Edit combatant"
-                    className="p-1.5 bg-primary/10 border border-primary/20 rounded-lg hover:bg-primary/20 transition-all"
-                  >
-                    <Edit2 className="w-3.5 h-3.5 text-primary" />
+                    <Swords className="size-4" aria-hidden="true" /> HP
                   </button>
                   <button
                     onClick={() => { setEditingCombatantId(displayedCombatant.id); setIsStatusModalOpen(true); }}
-                    title="Conditions / Status"
-                    className="p-1.5 bg-violet-500/10 border border-violet-500/20 rounded-lg hover:bg-violet-500/20 transition-all"
+                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-outline-variant text-xs font-bold text-on-surface transition-colors hover:bg-surface-container-high"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+                    <Tag className="size-4 text-on-surface-variant" aria-hidden="true" /> Conditions
+                  </button>
+                  <button
+                    onClick={() => { setEditingCombatantId(displayedCombatant.id); setIsEditModalOpen(true); }}
+                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-outline-variant text-xs font-bold text-on-surface transition-colors hover:bg-surface-container-high"
+                  >
+                    <Edit2 className="size-4 text-on-surface-variant" aria-hidden="true" /> Edit
                   </button>
                   {displayedCombatant.type !== 'player' && (
                     <button
                       onClick={() => onUpdate?.({ ...displayedCombatant, isFriendly: !displayedCombatant.isFriendly })}
-                      title={displayedCombatant.isFriendly ? 'Remove friendly' : 'Mark as friendly'}
+                      aria-pressed={!!displayedCombatant.isFriendly}
                       className={cn(
-                        "p-1.5 border rounded-lg transition-all",
+                        'flex min-h-11 items-center justify-center gap-1.5 rounded-lg border text-xs font-bold transition-colors',
                         displayedCombatant.isFriendly
-                          ? "bg-emerald-500/20 border-emerald-500/40 hover:bg-emerald-500/30"
-                          : "bg-white/5 border-white/10 hover:bg-emerald-500/10 hover:border-emerald-500/30"
+                          ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
+                          : 'border-outline-variant text-on-surface hover:bg-surface-container-high',
                       )}
                     >
-                      <Shield className={cn("w-3.5 h-3.5", displayedCombatant.isFriendly ? "text-emerald-400" : "text-outline/50")} />
+                      <Shield className={cn('size-4', displayedCombatant.isFriendly ? 'text-emerald-300' : 'text-on-surface-variant')} aria-hidden="true" />
+                      {displayedCombatant.isFriendly ? 'Friendly' : 'Mark friendly'}
                     </button>
                   )}
                 </div>
@@ -887,9 +913,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
               {/* Tabs */}
               {(attacks.length > 0 || abilities.length > 0 || spells.length > 0) && (
-                <div className="flex flex-col flex-1 min-h-0 border-t border-outline-variant/10">
+                <div className="flex flex-col flex-1 min-h-[min(26rem,65dvh)] border-t border-outline-variant/10">
                   {/* Tab bar */}
-                  <div className="flex shrink-0 border-b border-outline-variant/10">
+                  <div className="sticky top-0 z-10 flex shrink-0 border-b border-outline-variant/10 bg-surface-container-lowest">
                     {tabs.map(t => (
                       <button
                         key={t.key}
@@ -920,10 +946,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                         <button
                           onClick={() => setSpellGrouped(v => !v)}
                           className={cn(
-                            'shrink-0 text-[9px] font-black px-2 py-1.5 rounded border transition-colors',
+                            'shrink-0 text-[10px] font-black px-2 py-1.5 rounded border transition-colors',
                             spellGrouped
                               ? 'border-primary/50 bg-primary/15 text-primary'
-                              : 'border-outline/20 text-outline/50 hover:border-outline/40'
+                              : 'border-outline/20 text-on-surface-variant hover:border-outline/40'
                           )}
                           title={spellGrouped ? 'Grouped by level — click to flatten' : 'Flat list — click to group by level'}
                         >
@@ -951,7 +977,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     {actionTab === 'spells' ? (
                       <>
                         {spellChipFiltered.length === 0 ? (
-                          <p className="text-[10px] text-outline/50 italic text-center py-4">
+                          <p className="text-[10px] text-on-surface-variant italic text-center py-4">
                             {search ? 'No matches' : 'None'}
                           </p>
                         ) : spellGrouped ? (
@@ -971,8 +997,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                                   className="w-full flex items-center gap-1.5 py-1 mb-0.5 group"
                                 >
                                   <span className={cn(
-                                    'text-[8px] font-black uppercase tracking-widest',
-                                    lvl === 0 ? 'text-sky-400/70' : lvl === 'unknown' ? 'text-outline/40' : 'text-violet-400/70'
+                                    'text-[10px] font-black uppercase tracking-widest',
+                                    lvl === 0 ? 'text-sky-400/70' : lvl === 'unknown' ? 'text-on-surface-variant' : 'text-violet-400/70'
                                   )}>
                                     {levelLabel}
                                   </span>
@@ -986,9 +1012,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                                       ))}
                                     </div>
                                   )}
-                                  {lvl === 0 && <span className="text-[8px] text-sky-400/50">∞</span>}
-                                  <span className="text-[8px] text-outline/30 ml-0.5">({entries.length})</span>
-                                  <span className="ml-auto text-outline/30 text-[8px] group-hover:text-outline/60 transition-colors">
+                                  {lvl === 0 && <span className="text-[10px] text-sky-400/50">∞</span>}
+                                  <span className="text-[10px] text-on-surface-variant ml-0.5">({entries.length})</span>
+                                  <span className="ml-auto text-on-surface-variant text-[10px] group-hover:text-outline/60 transition-colors">
                                     {isCollapsed ? '▶' : '▼'}
                                   </span>
                                 </button>
@@ -1023,7 +1049,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     ) : (
                       <>
                         {filtered.length === 0 ? (
-                          <p className="text-[10px] text-outline/50 italic text-center py-4">
+                          <p className="text-[10px] text-on-surface-variant italic text-center py-4">
                             {search ? 'No matches' : 'None'}
                           </p>
                         ) : (
@@ -1109,23 +1135,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   <Users className="w-5 h-5 text-outline" />
                 </div>
                 <h3 className="font-headline font-bold text-on-surface text-sm mb-1">No Selection</h3>
-                <p className="text-[10px] text-outline leading-relaxed">Click a combatant to view details.</p>
+                <p className="text-[10px] text-outline leading-relaxed">Tap a combatant to see its details. During combat this follows the active turn.</p>
               </div>
             )}
           </AnimatePresence>
         )}
       </div>
 
-      {isEncounterActive && (
-      <div className="p-3 bg-surface-container border-t border-outline-variant/15 shrink-0">
-        <button
-          onClick={handleNextTurn}
-          className="w-full bg-primary text-on-primary py-2.5 rounded-lg font-headline font-bold text-sm tracking-tight shadow-lg shadow-primary/10 active:scale-95 transition-all"
-        >
-          Next Turn
-        </button>
-      </div>
-      )}
       {showJournalPicker && (
         <FoundryJournalPicker
           onImport={text => {

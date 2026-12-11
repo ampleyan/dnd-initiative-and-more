@@ -1,22 +1,57 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, Heart, Shield, X } from 'lucide-react';
-import type { Combatant, MonsterAction, TurnLedgerItem } from '../types';
+import { Heart, Shield, Swords, X } from 'lucide-react';
+import type { Combatant, LogEntry, MonsterAction, TurnLedgerItem } from '../types';
 import { CONDITIONS } from '../constants';
 import { AvatarImg } from './AvatarImg';
-import { deriveTurnReminders } from '../lib/combatantUtils';
+import { DeathSaveBanner, deathSaveHandlers } from './CombatantRow';
+import { deriveTurnReminders, hpTone } from '../lib/combatantUtils';
+import { CONDITION_TONE_CLASS, conditionTone } from '../lib/conditionTone';
+import { clean5eTags, cn } from '../lib/utils';
 
 const LEDGER_SEVERITY_CLASSES: Record<TurnLedgerItem['severity'], string> = {
-  attention: 'bg-amber-400/10 text-amber-200',
-  info: 'bg-primary/10 text-primary',
+  attention: 'border-amber-400/30 bg-amber-400/10 text-amber-100',
+  info: 'border-outline-variant bg-surface-container-high text-on-surface-variant',
 };
+
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let node = el?.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if (overflowY === 'auto' || overflowY === 'scroll') return node;
+  }
+  return null;
+}
+
+/** True while the sticky panel is pinned to the top of its scroll area. */
+function usePinned(ref: React.RefObject<HTMLElement | null>) {
+  const [pinned, setPinned] = React.useState(false);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setPinned(entry.intersectionRatio < 1 && entry.boundingClientRect.top <= (entry.rootBounds?.top ?? 0) + 1),
+      { root: scrollParent(el), threshold: [1] },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return pinned;
+}
+
+const TONE_TEXT = { healthy: 'text-emerald-400', wounded: 'text-amber-400', critical: 'text-red-400', down: 'text-red-400' } as const;
 
 interface TurnCommandCenterProps {
   currentRound: number;
   activeCombatant: Combatant;
   nextCombatant?: Combatant;
-  onPreviousTurn: () => void;
-  onNextTurn: () => void;
+  displayNames?: Map<string, string>;
+  /** Kept for keyboard and header use; the panel itself no longer repeats Next/Previous. */
+  onPreviousTurn?: () => void;
+  onNextTurn?: () => void;
   onUseAction?: (actor: Combatant, action: MonsterAction) => void;
+  /** Opens the HP pad: damage starts with no target, heal targets the active combatant. */
+  onOpenHpPad?: (mode: 'damage' | 'heal') => void;
+  onUpdateCombatant?: (combatant: Combatant) => void;
+  addLogEntry?: (entry: Omit<LogEntry, 'id' | 'round' | 'timestamp'>) => void;
   sortedCombatants?: Combatant[];
   currentTurnIndex?: number;
   lairActionsEnabled?: boolean;
@@ -27,103 +62,154 @@ export function TurnCommandCenter({
   currentRound,
   activeCombatant,
   nextCombatant,
-  onPreviousTurn,
-  onNextTurn,
+  displayNames,
   onUseAction,
+  onOpenHpPad,
+  onUpdateCombatant,
+  addLogEntry,
   sortedCombatants,
   currentTurnIndex,
   lairActionsEnabled,
   ledgerItems,
 }: TurnCommandCenterProps) {
-  const conditionNames = activeCombatant.conditions.map(conditionId =>
-    CONDITIONS.find(condition => condition.id === conditionId)?.name ?? conditionId,
-  );
+  const nameOf = (c: Combatant) => displayNames?.get(c.id) ?? c.name;
   const actions = [...(activeCombatant.actions ?? []), ...(activeCombatant.abilities ?? []), ...(activeCombatant.spells ?? [])];
   const [showMore, setShowMore] = React.useState(false);
+  const sectionRef = React.useRef<HTMLElement>(null);
+  const pinned = usePinned(sectionRef);
 
   const [acknowledgedIds, setAcknowledgedIds] = React.useState<Set<string>>(() => new Set());
   const prevCombatantIdRef = React.useRef(activeCombatant.id);
   if (prevCombatantIdRef.current !== activeCombatant.id) {
     prevCombatantIdRef.current = activeCombatant.id;
     acknowledgedIds.clear();
+    if (showMore) setShowMore(false);
   }
 
   const reminders = ledgerItems
     ? []
     : deriveTurnReminders(activeCombatant, sortedCombatants, currentTurnIndex, lairActionsEnabled);
-
   const visibleLedgerItems = (ledgerItems ?? []).filter(item => !acknowledgedIds.has(item.id));
-
   const dismiss = (id: string) => setAcknowledgedIds(prev => new Set([...prev, id]));
 
-  const showBottomRow = actions.length > 0 || reminders.length > 0 || visibleLedgerItems.length > 0;
+  const tone = hpTone(activeCombatant);
+  const dying = activeCombatant.type === 'player' && activeCombatant.hp.current <= 0 && activeCombatant.deathSaves && !activeCombatant.deathSaves.stable;
+  const listedActions = dying ? [] : actions;
+  const showBottomRow = !pinned && (listedActions.length > 0 || reminders.length > 0 || visibleLedgerItems.length > 0);
+  const hpButtons = onOpenHpPad && (
+    <div className={cn('flex gap-2', pinned ? 'shrink-0' : 'w-full sm:w-auto')}>
+      <button type="button" onClick={() => onOpenHpPad('damage')} className={cn('inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-red-400/50 bg-red-400/15 px-4 text-sm font-bold text-red-200 transition-colors hover:bg-red-400/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-none', pinned ? 'min-h-11' : 'min-h-12')}>
+        <Swords className="size-4" aria-hidden="true" /> Damage
+      </button>
+      <button type="button" onClick={() => onOpenHpPad('heal')} className={cn('inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-400/10 px-4 text-sm font-bold text-emerald-200 transition-colors hover:bg-emerald-400/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-none', pinned ? 'min-h-11' : 'min-h-12')}>
+        <Heart className="size-4" aria-hidden="true" /> Heal
+      </button>
+    </div>
+  );
 
   return (
-    <section aria-label="Turn command center" className="mb-3 rounded-2xl border border-primary/30 bg-surface-container-low p-3 shadow-lg shadow-primary/5">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-center">
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-amber-300">Round {currentRound}</p>
+    <section
+      ref={sectionRef}
+      aria-label="Turn command center"
+      data-pinned={pinned || undefined}
+      // Sit 1px above the scroll area's padding edge (p-2 = 8px): it covers the padding gap and
+      // lets the observer see the panel as pinned (not fully visible) while it is stuck.
+      style={{ top: -9 }}
+      className={cn('sticky z-20 mb-3 rounded-2xl border border-outline-variant bg-surface-container-low p-3 transition-shadow', pinned && 'py-2 shadow-lg shadow-black/40')}
+    >
+      {pinned ? (
+        <div className="flex items-center gap-3">
+          <AvatarImg src={activeCombatant.avatar} name={activeCombatant.name} className="size-8 shrink-0 rounded-full ring-2 ring-primary text-xs" />
+          <p className="flex min-w-0 flex-1 items-baseline gap-3 font-headline text-on-surface">
+            <span className="min-w-0 truncate text-base font-bold">{nameOf(activeCombatant)}</span>
+            <span className="shrink-0 tabular-nums">
+              <span className={cn('text-lg font-black', TONE_TEXT[tone])}>{activeCombatant.hp.current}</span>
+              <span className="text-sm text-on-surface-variant"> / {activeCombatant.hp.max}</span>
+            </span>
+            <span className="shrink-0 text-sm font-bold tabular-nums text-on-surface-variant">AC {activeCombatant.ac}</span>
+          </p>
+          {hpButtons}
         </div>
-
+      ) : (
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <AvatarImg src={activeCombatant.avatar} name={activeCombatant.name} className="h-10 w-10 shrink-0 rounded-xl border border-primary/30 text-sm" />
+          <AvatarImg src={activeCombatant.avatar} name={activeCombatant.name} className="size-12 shrink-0 rounded-full ring-2 ring-primary ring-offset-2 ring-offset-surface-container-low text-sm" />
           <div className="min-w-0">
-            <p className="text-[9px] font-black uppercase tracking-widest text-primary">Active turn</p>
-            <p className="truncate text-sm font-bold text-on-surface">{activeCombatant.name}</p>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-outline">
-              <span className="inline-flex items-center gap-1"><Heart className="h-3 w-3 text-error" />{activeCombatant.hp.current} / {activeCombatant.hp.max} HP</span>
-              <span className="inline-flex items-center gap-1"><Shield className="h-3 w-3" />{activeCombatant.ac} AC</span>
-              {(activeCombatant.tempHp ?? 0) > 0 && <span className="rounded bg-sky-400/10 px-1.5 py-0.5 text-sky-300">+{activeCombatant.tempHp} temp HP</span>}
-              {conditionNames.map(conditionName => <span key={conditionName} className="rounded bg-violet-400/10 px-1.5 py-0.5 text-violet-300">{conditionName}</span>)}
+            <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">
+              Round {currentRound} · <span className="text-primary">Active turn</span>
+            </p>
+            <p className="truncate font-headline text-lg font-bold leading-tight text-on-surface">{nameOf(activeCombatant)}</p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-on-surface-variant">
+              <span className="inline-flex items-baseline gap-1">
+                <span className={cn('font-headline text-xl font-black leading-none tabular-nums', TONE_TEXT[tone])}>{activeCombatant.hp.current}</span>
+                <span className="tabular-nums">/ {activeCombatant.hp.max} HP</span>
+              </span>
+              <span className="inline-flex items-baseline gap-1"><Shield className="size-3.5 self-center" aria-hidden="true" /><span className="font-headline text-base font-black tabular-nums text-on-surface">{activeCombatant.ac}</span> AC</span>
+              {(activeCombatant.tempHp ?? 0) > 0 && <span className="font-bold tabular-nums text-sky-300">+{activeCombatant.tempHp} temp HP</span>}
+              {activeCombatant.conditions.map(conditionId => {
+                const conditionName = CONDITIONS.find(condition => condition.id === conditionId)?.name ?? conditionId;
+                return (
+                  <span key={conditionId} className={cn('rounded-md border px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide', CONDITION_TONE_CLASS[conditionTone(conditionId)])}>
+                    {conditionName}
+                  </span>
+                );
+              })}
             </div>
           </div>
         </div>
 
         {nextCombatant && nextCombatant.id !== activeCombatant.id && (
-          <div className="hidden min-w-0 border-l border-outline/15 pl-3 sm:block">
-            <p className="text-[9px] font-black uppercase tracking-widest text-outline">On deck</p>
-            <p className="truncate text-xs font-bold text-on-surface/80">{nextCombatant.name}</p>
+          <div className="hidden min-w-0 max-w-40 border-l border-outline-variant pl-3 sm:block">
+            <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">On deck</p>
+            <p className="truncate text-sm font-bold text-on-surface">{nameOf(nextCombatant)}</p>
           </div>
         )}
 
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={onPreviousTurn} aria-label="Previous turn" className="flex items-center gap-1 rounded-xl border border-outline/25 px-3 py-2 text-xs font-bold text-on-surface transition-colors hover:bg-surface-container-high">
-            <ChevronLeft className="h-4 w-4" />
-            Previous
-          </button>
-          <button type="button" onClick={onNextTurn} aria-label="Next turn" className="flex items-center gap-1 rounded-xl bg-primary px-3 py-2 text-xs font-bold text-on-primary transition-colors hover:brightness-110">
-            Next
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
+        {hpButtons}
       </div>
+      )}
+
+      {dying && onUpdateCombatant && (
+        <div>
+          {!pinned && (
+            <p className="mt-3 text-sm font-bold text-red-200">
+              {nameOf(activeCombatant)} is dying · {activeCombatant.deathSaves!.successes} saved, {activeCombatant.deathSaves!.failures} failed
+            </p>
+          )}
+          <DeathSaveBanner failures={activeCombatant.deathSaves!.failures} {...deathSaveHandlers(activeCombatant, onUpdateCombatant, addLogEntry)} />
+        </div>
+      )}
+
       {showBottomRow && (
-        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-outline/15 pt-2">
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-outline-variant pt-2">
           {reminders.map(reminder => (
-            <span key={reminder} className="rounded bg-amber-400/10 px-2 py-1 text-[10px] font-bold text-amber-200">{reminder}</span>
+            <span key={reminder} className="inline-flex min-h-11 items-center rounded-lg border border-amber-400/30 bg-amber-400/10 px-2 py-1 text-xs font-semibold text-amber-100">{reminder}</span>
           ))}
           {visibleLedgerItems.map(item => (
-            <span key={item.id} className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-bold ${LEDGER_SEVERITY_CLASSES[item.severity]}`}>
+            <span key={item.id} className={cn('inline-flex min-h-11 items-center gap-1 rounded-lg border pl-2 text-xs font-semibold', LEDGER_SEVERITY_CLASSES[item.severity])}>
               {item.label}
               <button
                 type="button"
                 aria-label={`Dismiss ${item.label}`}
                 onClick={() => dismiss(item.id)}
-                className="ml-0.5 opacity-60 hover:opacity-100"
+                className="grid size-11 place-items-center rounded-lg opacity-70 hover:opacity-100"
               >
-                <X className="h-3 w-3" />
+                <X className="size-3.5" />
               </button>
             </span>
           ))}
-          {actions.slice(0, showMore ? actions.length : 4).map((action, index) => (
-            <button key={`${action.name}-${index}`} type="button" onClick={() => onUseAction?.(activeCombatant, action)} className="rounded-lg border border-primary/25 bg-primary/10 px-2 py-1 text-[10px] font-bold text-primary hover:bg-primary/20">{action.name}</button>
+          {listedActions.slice(0, showMore ? listedActions.length : 4).map((action, index) => (
+            <button key={`${action.name}-${index}`} type="button" onClick={() => onUseAction?.(activeCombatant, action)} className="min-h-11 rounded-lg border border-outline-variant bg-surface-container-high px-3 text-xs font-semibold text-on-surface transition-colors hover:border-primary/50 hover:bg-surface-container-highest">
+              {clean5eTags(action.name)}
+            </button>
           ))}
-          {actions.length > 4 && !showMore && (
-            <button type="button" onClick={() => setShowMore(true)} className="rounded-lg px-2 py-1 text-[10px] font-bold text-outline hover:text-on-surface">More actions</button>
+          {listedActions.length > 4 && !showMore && (
+            <button type="button" onClick={() => setShowMore(true)} className="min-h-11 rounded-lg px-3 text-xs font-semibold text-on-surface-variant hover:text-on-surface">
+              {listedActions.length - 4} more
+            </button>
           )}
         </div>
       )}
-      <p className="mt-2 text-right text-[10px] text-outline">Space next · Shift+Space previous</p>
     </section>
   );
 }

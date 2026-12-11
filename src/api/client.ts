@@ -11,7 +11,7 @@ import type {
   Player,
   Spell,
   Sound,
-  Campaign,
+  Campaign, CampaignImportInput,
   Session,
   ClassFeature,
 } from '../types';
@@ -89,7 +89,7 @@ export const encounters = {
   list:   ()          => get<Encounter[]>('/api/encounters'),
   get:    (id: string) => get<Encounter>(`/api/encounters/${id}`),
   create: (data: Partial<Encounter>) => post<Encounter>('/api/encounters', data),
-  update: (id: string, data: Partial<Encounter>) => put<Encounter>(`/api/encounters/${id}`, data),
+  update: (id: string, data: Partial<Encounter>) => put<{ success: boolean; encounterStats: Encounter['encounterStats'] }>(`/api/encounters/${id}`, data),
   delete: (id: string) => del<{ success: boolean }>(`/api/encounters/${id}`),
   bulkDelete: (ids: string[]) => del<{ success: boolean }>('/api/encounters/bulk', { ids }),
   revealWave: (encounterId: string, waveId: string) => post<{ success: boolean; revealed: number }>(`/api/encounters/${encodeURIComponent(encounterId)}/waves/${encodeURIComponent(waveId)}/reveal`, {}),
@@ -106,7 +106,7 @@ export const combatants = {
   delete: (id: string) => del<{ success: boolean }>(`/api/combatants/${id}`),
   clearAll: (encounterId: string) => del<{ success: boolean }>(`/api/encounters/${encounterId}/combatants`),
   bulkUpdate: (encounterId: string, combatants: Combatant[], encounter?: Partial<Encounter>) =>
-    put<{ success: boolean; updated: number }>(`/api/encounters/${encounterId}/combatants/bulk`, { combatants, encounter }),
+    put<{ success: boolean; updated: number; encounterStats?: Encounter['encounterStats'] }>(`/api/encounters/${encounterId}/combatants/bulk`, { combatants, encounter }),
 };
 
 // ── Monsters ──────────────────────────────────────────────────────────────────
@@ -178,6 +178,9 @@ export const sounds = {
 // ── Campaigns & Sessions ──────────────────────────────────────────────────────
 
 export const campaigns = {
+  import: (data: CampaignImportInput) => post<Campaign>('/api/campaigns/import', data),
+  assign: (kind: 'encounters' | 'players', ids: string[], campaignId: string | null) =>
+    put<{ success: boolean }>('/api/campaign-assignments', { kind, ids, campaignId }),
   list:   () => get<Campaign[]>('/api/campaigns'),
   create: (data: Partial<Campaign>) => post<Campaign>('/api/campaigns', data),
   update: (id: string, data: Partial<Campaign>) => put<Campaign>(`/api/campaigns/${id}`, data),

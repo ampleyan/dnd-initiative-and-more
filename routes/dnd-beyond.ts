@@ -174,23 +174,26 @@ export function createDndBeyondRouter(
 
   // ── DDB campaign characters ──
   router.post('/ddb/campaign-characters', async (req, res) => {
-    let { joinCode, cobaltToken } = req.body as { joinCode: string; cobaltToken?: string };
-    const urlMatch = joinCode?.match(/campaigns\/join\/(\d+)/);
-    if (urlMatch) joinCode = urlMatch[1];
-    if (!joinCode) return res.status(400).json({ error: 'joinCode required' });
+    const { joinCode, cobaltToken } = req.body as { joinCode: string; cobaltToken?: string };
+    const input = typeof joinCode === 'string' ? joinCode.trim() : '';
+    const campaignId = /^\d+$/.test(input) ? input
+      : input.match(/^https:\/\/(?:www\.)?dndbeyond\.com\/campaigns\/(?:join\/)?(\d+)(?:[/?#]|$)/i)?.[1];
+    if (!campaignId) return res.status(400).json({ error: 'Enter a D&D Beyond campaign link or ID.' });
 
     const headers: Record<string, string> = { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0' };
     if (cobaltToken) headers['Cookie'] = `CobaltSession=${cobaltToken}`;
 
     try {
-      const campaignRes = await fetch(`https://www.dndbeyond.com/api/campaign/stt/active-campaigns/${joinCode}`, { headers });
+      const campaignRes = await fetch(`https://www.dndbeyond.com/api/campaign/stt/active-campaigns/${campaignId}`, { headers });
       if (campaignRes.status === 401 || campaignRes.status === 403) return res.json({ requiresAuth: true });
       if (!campaignRes.ok) throw new Error(`DDB campaign fetch failed: ${campaignRes.status}`);
       const rawText = await campaignRes.text();
       let campaign: any;
       try { campaign = JSON.parse(rawText); } catch { return res.json({ requiresAuth: true }); }
       const characterLinks: Array<{ characterId: number }> = campaign?.data?.characters ?? campaign?.characters ?? [];
-      if (characterLinks.length === 0) return res.json({ characters: [] });
+      const campaignName = campaign?.data?.name ?? campaign?.name;
+      if (!Array.isArray(characterLinks)) return res.status(502).json({ error: 'D&D Beyond returned an invalid campaign roster.' });
+      if (characterLinks.length === 0) return res.json({ name: campaignName, characters: [], missing: 0 });
 
       const characters = await Promise.all(characterLinks.map(async ({ characterId }) => {
         try {
@@ -210,9 +213,19 @@ export function createDndBeyondRouter(
           };
         } catch { return null; }
       }));
-      res.json({ characters: characters.filter(Boolean) });
+      const available = characters.filter(Boolean);
+      res.json({ name: campaignName, characters: available, missing: characterLinks.length - available.length });
     } catch (err: any) { res.status(500).json({ error: err.message }); }
   });
+
+  function adventureChapters(payload: any, id: string): any[] {
+    if (Array.isArray(payload?.data)) return payload.data;
+    const wrapped = Array.isArray(payload?.adventureData) ? payload.adventureData.find((entry: any) =>
+      [entry?.id, entry?.source].some(value => typeof value === 'string' && value.toLowerCase() === id),
+    ) : null;
+    if (Array.isArray(wrapped?.data)) return wrapped.data;
+    throw new Error('5etools did not return chapters for this adventure.');
+  }
 
   // ── Adventure import helpers ──
   function extractCreatureRefs(text: string): Array<{ rawName: string; source?: string }> {
@@ -238,9 +251,10 @@ export function createDndBeyondRouter(
 
     let adventureJson: any;
     try {
-      const resp = await fetch(`https://5e.tools/data/adventure/adventure-${adventureId}.json`);
+      const resp = await fetch(`https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data/adventure/adventure-${adventureId}.json`);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      adventureJson = await resp.json();
+      const payload = await resp.json();
+      adventureJson = { data: adventureChapters(payload, adventureId) };
     } catch (e: any) { return res.status(502).json({ error: `Failed to fetch adventure data: ${e.message}` }); }
 
     const encounters: Array<{ name: string; chapter: string; creatures: Array<{ rawName: string; count: number }> }> = [];
@@ -306,7 +320,7 @@ export function createDndBeyondRouter(
   // ── 5etools adventure meta ──
   router.get('/adventures/5etools/meta', async (req, res) => {
     const rawId = ((req.query.id as string) || '').trim();
-    if (!rawId) return res.status(400).json({ error: 'id required' });
+    if (!/^[a-z0-9_-]+$/i.test(rawId)) return res.status(400).json({ error: 'Enter a valid 5etools adventure ID.' });
     const id = rawId.toLowerCase();
 
     function extractText(entries: any[], limit = 4): string {
@@ -327,8 +341,8 @@ export function createDndBeyondRouter(
       if (!indexResp.ok) throw new Error(`Adventures index HTTP ${indexResp.status}`);
       if (!contentResp.ok) throw new Error(`Adventure data HTTP ${contentResp.status} — check the adventure ID`);
       const [indexData, contentData] = await Promise.all([indexResp.json(), contentResp.json()]) as any[];
-      const meta = (indexData.adventure || []).find((a: any) => a.id.toLowerCase() === id || a.source.toLowerCase() === id);
-      const chapters: any[] = contentData.data || [];
+      const meta = (indexData.adventure || []).find((a: any) => [a.id, a.source].some(value => typeof value === 'string' && value.toLowerCase() === id));
+      const chapters = adventureChapters(contentData, id);
       let summary = '';
       if (chapters[0]) {
         const introEntries = chapters[0].entries || [];
@@ -350,7 +364,7 @@ export function createDndBeyondRouter(
   router.get('/adventures/5etools/chapter', async (req, res) => {
     const rawId = ((req.query.id as string) || '').trim();
     const chapterIndex = parseInt((req.query.chapterIndex as string) || '0');
-    if (!rawId) return res.status(400).json({ error: 'id required' });
+    if (!/^[a-z0-9_-]+$/i.test(rawId)) return res.status(400).json({ error: 'Enter a valid 5etools adventure ID.' });
     const id = rawId.toLowerCase();
 
     function extractCreatureRefsFromObj(obj: any): Array<{ rawName: string; source?: string }> {
@@ -368,7 +382,7 @@ export function createDndBeyondRouter(
           continue;
         }
         const entryName: string = entry.name ?? '';
-        const subEntries: any[] = entry.entries ?? [];
+        const subEntries: any[] = Array.isArray(entry.entries) ? entry.entries : [];
         if (entryName && (entry.type === 'entries' || entry.type === 'section')) {
           const skipNames = new Set(['development', 'character advancement', 'story tracker', 'introduction', 'credits', 'conclusion', 'aftermath']);
           const skipPrefixes = ["where's ", 'from ', 'leaving ', 'approaching ', 'guide from ', 'endelyn\'s escape', 'bargaining with', 'a tragedy', 'preparing for', 'meeting ', 'talking with ', 'encounter with ', 'dealing with '];
@@ -394,7 +408,7 @@ export function createDndBeyondRouter(
       const resp = await fetch(`https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data/adventure/adventure-${id}.json`);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json() as any;
-      const chapters: any[] = data.data || [];
+      const chapters = adventureChapters(data, id);
       const chapter = chapters[chapterIndex];
       if (!chapter) return res.status(404).json({ error: `Chapter index ${chapterIndex} not found` });
 

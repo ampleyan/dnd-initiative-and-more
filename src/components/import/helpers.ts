@@ -345,6 +345,7 @@ export function process5etoolsSpell(s: any): Spell {
 
 export async function processJson(json: any): Promise<MappedEntity[]> {
   const newEntities: MappedEntity[] = [];
+  if (!json || typeof json !== 'object') return newEntities;
 
   // Detect Improved Initiative backup format
   const iiCreatureKeys = Object.keys(json).filter(k => k.startsWith('Creatures.'));

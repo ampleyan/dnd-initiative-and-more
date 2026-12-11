@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Trash2, ChevronRight, Map, Swords, Edit2, ExternalLink, Search } from 'lucide-react';
-import { Campaign, Player } from '../types';
-import { AvatarImg } from './AvatarImg';
+import { Plus, ChevronRight, Ellipsis, Search } from 'lucide-react';
+import type { Campaign, Player } from '../types';
 import { ImagePickerModal } from './ImagePickerModal';
+import { Modal } from './Modal';
 
 interface CampaignViewProps {
   campaigns: Campaign[];
   players: Player[];
+  loading?: boolean;
+  preferredCampaignId?: string | null;
   isEncounterActive: boolean;
   currentEncounterName?: string;
   currentEncounterId?: string | null;
@@ -17,253 +19,123 @@ interface CampaignViewProps {
   onDeleteCampaign: (id: string) => Promise<void>;
 }
 
-export const CampaignView: React.FC<CampaignViewProps> = ({
-  campaigns,
-  players,
-  isEncounterActive,
-  currentEncounterName,
-  currentEncounterId,
-  onSelectCampaign,
-  onCreateCampaign,
-  onUpdateCampaign,
-  onDeleteCampaign,
-}) => {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [mapImage, setMapImage] = useState('');
+export function CampaignView({
+  campaigns, players, loading, preferredCampaignId, isEncounterActive, currentEncounterName,
+  currentEncounterId, onSelectCampaign, onCreateCampaign, onUpdateCampaign, onDeleteCampaign,
+}: CampaignViewProps) {
+  const [form, setForm] = useState<{ id?: string; name: string; description: string; mapImage: string } | null>(null);
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const preferred = campaigns.find(campaign => campaign.id === preferredCampaignId);
+  const ordered = preferred ? [preferred, ...campaigns.filter(campaign => campaign.id !== preferred.id)] : campaigns;
 
-  const handleCreate = async () => {
-    if (!name.trim()) return;
-    setCreating(true);
-    if (editingId) {
-      await onUpdateCampaign(editingId, { name: name.trim(), description: description.trim(), mapImage: mapImage.trim() });
-    } else {
-      await onCreateCampaign(name.trim(), description.trim(), mapImage.trim());
+  function openForm(campaign?: Campaign) {
+    setError('');
+    setForm({ id: campaign?.id, name: campaign?.name ?? '', description: campaign?.description ?? '', mapImage: campaign?.mapImage ?? '' });
+  }
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!form?.name.trim() || saving) return;
+    const { id, name, description, mapImage } = form;
+    setSaving(true);
+    setError('');
+    try {
+      if (id) await onUpdateCampaign(id, { name: name.trim(), description: description.trim(), mapImage: mapImage.trim() });
+      else await onCreateCampaign(name.trim(), description.trim(), mapImage.trim());
+      setForm(null);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not save the campaign.');
+    } finally {
+      setSaving(false);
     }
-    resetForm();
-  };
-
-  const resetForm = () => {
-    setName('');
-    setDescription('');
-    setMapImage('');
-    setShowForm(false);
-    setEditingId(null);
-    setCreating(false);
-  };
-
-  const startEdit = (campaign: Campaign) => {
-    setName(campaign.name);
-    setDescription(campaign.description || '');
-    setMapImage(campaign.mapImage || '');
-    setEditingId(campaign.id);
-    setShowForm(true);
-  };
+  }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Map className="w-6 h-6 text-teal-400" />
-          <h2 className="text-2xl font-headline font-bold text-on-surface">Campaigns</h2>
-        </div>
-        <button
-          onClick={() => { resetForm(); setShowForm(v => !v); }}
-          className="flex items-center gap-2 px-4 py-2 bg-primary text-on-primary rounded-lg text-sm font-semibold hover:bg-primary/90 transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          New Campaign
+    <section className="mx-auto max-w-2xl space-y-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-headline font-bold text-on-surface">Campaigns</h1>
+        <button type="button" onClick={() => openForm()}
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary">
+          <Plus className="size-4" aria-hidden="true" /> New campaign
         </button>
-      </div>
+      </header>
 
-      {/* Active encounter banner */}
-      {isEncounterActive && (
-        <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
-          </span>
-          <Swords className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span className="text-sm font-semibold text-emerald-400 flex-1">
-            Active: {currentEncounterName || 'Encounter in progress'}
-          </span>
-          {currentEncounterId && (
-            <Link to={`/encounters/${currentEncounterId}`}
-                  className="flex items-center gap-1.5 text-xs font-bold text-emerald-400/70 hover:text-emerald-300 transition-colors shrink-0">
-              <ExternalLink className="w-3 h-3" />
-              Open
-            </Link>
-          )}
-        </div>
+      {isEncounterActive && currentEncounterId && (
+        <Link to={`/encounters/${currentEncounterId}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">
+          Resume {currentEncounterName || 'active encounter'}
+        </Link>
       )}
 
-      {/* Party panel */}
-      {players.length > 0 && (
-        <div className="space-y-3">
-          <p className="text-xs font-bold uppercase tracking-widest text-outline">Party</p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-            {players.map(player => {
-              return (
-                <div key={player.id} className="bg-surface-container rounded-xl p-3 flex flex-col gap-2 border border-outline/10">
-                  <div className="flex items-center gap-2">
-                    <AvatarImg src={player.avatar} name={player.name} className="w-8 h-8 rounded-full text-sm shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-on-surface truncate">{player.name}</p>
-                      <p className="text-[10px] text-outline truncate">{player.subtitle}</p>
-                    </div>
-                  </div>
-                  <div className="flex justify-between text-[10px] text-outline">
-                    <span>HP <span className="text-on-surface font-bold">{player.hp_max ?? '—'}</span></span>
-                    <span>AC <span className="text-on-surface font-bold">{player.ac}</span></span>
-                  </div>
-                  <div className="text-[10px] text-outline">
-                    <span>Speed <span className="text-on-surface font-bold">
-                      {player.speed
-                        ? player.speed.split(',').map((s: string) => s.trim()).filter((s: string) => !/ 0 ft\.?/.test(s)).join(', ') || player.speed
-                        : '—'}
-                    </span></span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* New/Edit campaign form */}
-      {showForm && (
-        <div className="bg-surface-container rounded-xl p-6 space-y-4 border border-outline/10">
-          <h3 className="text-sm font-bold uppercase tracking-widest text-outline">
-            {editingId ? 'Edit Campaign' : 'New Campaign'}
-          </h3>
-          <div className="space-y-3">
-            <div>
-              <label className="block text-[10px] uppercase tracking-widest text-outline font-bold mb-1">Name</label>
-              <input
-                type="text"
-                placeholder="Campaign name"
-                value={name}
-                onChange={e => setName(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleCreate()}
-                className="w-full bg-surface-container-high border border-outline/20 rounded-lg px-4 py-2 text-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] uppercase tracking-widest text-outline font-bold mb-1">Description</label>
-              <textarea
-                placeholder="Description (optional)"
-                value={description}
-                onChange={e => setDescription(e.target.value)}
-                rows={3}
-                className="w-full bg-surface-container-high border border-outline/20 rounded-lg px-4 py-2 text-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary resize-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] uppercase tracking-widest text-outline font-bold mb-1">Map Image URL</label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="https://..."
-                  value={mapImage}
-                  onChange={e => setMapImage(e.target.value)}
-                  className="flex-1 bg-surface-container-high border border-outline/20 rounded-lg px-4 py-2 text-sm text-on-surface placeholder:text-outline focus:outline-none focus:ring-1 focus:ring-primary"
-                />
-                <button
-                  type="button"
-                  onClick={() => setImagePickerOpen(true)}
-                  className="px-3 py-2 bg-surface-container-high border border-outline/20 rounded-lg hover:bg-surface-container-highest transition-colors text-outline hover:text-on-surface shrink-0"
-                  title="Search images"
-                >
-                  <Search className="w-4 h-4" />
+      {loading ? <p role="status" className="text-sm text-on-surface-variant">Loading campaigns…</p>
+        : ordered.length === 0 ? <p className="text-sm text-on-surface-variant">Create a campaign to group its encounters and characters.</p>
+        : <ul className="divide-y divide-outline-variant/20 rounded-xl border border-outline-variant/20 bg-surface-container-low">
+          {ordered.map(campaign => {
+            const count = players.filter(player => player.campaignId === campaign.id).length;
+            return (
+              <li key={campaign.id} className="flex items-center px-2">
+                <button type="button" onClick={() => onSelectCampaign(campaign.id)}
+                  className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-surface-container-high">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold text-on-surface">{campaign.name}</span>
+                    <span className="block text-xs text-on-surface-variant">
+                      {campaign.id === preferred?.id ? 'Last opened · ' : ''}{count} {count === 1 ? 'character' : 'characters'}
+                    </span>
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-outline" aria-hidden="true" />
                 </button>
-              </div>
-            </div>
-          </div>
-          <ImagePickerModal
-            isOpen={imagePickerOpen}
-            onClose={() => setImagePickerOpen(false)}
-            onSelect={url => setMapImage(url)}
-          />
-          <div className="flex gap-3">
-            <button
-              onClick={handleCreate}
-              disabled={creating || !name.trim()}
-              className="px-4 py-2 bg-primary text-on-primary rounded-lg text-sm font-semibold hover:bg-primary/90 transition-colors disabled:opacity-50"
-            >
-              {creating ? (editingId ? 'Saving…' : 'Creating…') : (editingId ? 'Save Changes' : 'Create')}
-            </button>
-            <button
-              onClick={resetForm}
-              className="px-4 py-2 bg-surface-container-high text-on-surface rounded-lg text-sm font-semibold hover:bg-surface-container-highest transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
+                <details className="relative shrink-0">
+                  <summary aria-label={`Actions for ${campaign.name}`} className="grid min-h-11 min-w-11 cursor-pointer list-none place-items-center rounded-lg text-outline hover:bg-surface-container-high">
+                    <Ellipsis className="size-5" aria-hidden="true" />
+                  </summary>
+                  <div className="absolute right-0 top-full z-30 min-w-36 rounded-lg border border-outline-variant/20 bg-surface-container-high p-1 shadow-xl"
+                    onClick={event => event.currentTarget.closest('details')?.removeAttribute('open')}>
+                    <button type="button" onClick={() => openForm(campaign)} className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-white/5">Edit Campaign</button>
+                    <button type="button" onClick={async () => {
+                      if (!window.confirm(`Delete “${campaign.name}” and its sessions? Its encounters and characters will become unassigned.`)) return;
+                      try { await onDeleteCampaign(campaign.id); }
+                      catch { setError('Could not delete the campaign.'); }
+                    }} className="block w-full rounded px-3 py-2 text-left text-sm text-error hover:bg-error/10">Delete Campaign</button>
+                  </div>
+                </details>
+              </li>
+            );
+          })}
+        </ul>}
+      {!form && error && <p role="alert" className="text-sm text-error">{error}</p>}
 
-      {campaigns.length === 0 && !showForm && (
-        <div className="text-center py-20 text-outline">
-          <Map className="w-12 h-12 mx-auto mb-4 opacity-30" />
-          <p className="text-sm">No campaigns yet. Create one to organize your sessions.</p>
-        </div>
+      {form && (
+        <Modal isOpen title={form.id ? 'Edit campaign' : 'New campaign'} onClose={() => { if (!saving) setForm(null); }}>
+          <form onSubmit={save} className="space-y-4">
+            <label className="block text-sm">Campaign name
+              <input required value={form.name} onChange={event => setForm({ ...form, name: event.target.value })}
+                className="mt-1 block min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
+            </label>
+            <details className="rounded-lg border border-outline-variant/20 p-3">
+              <summary className="cursor-pointer text-sm text-on-surface-variant">Optional details</summary>
+              <label className="mt-3 block text-sm">Description
+                <textarea rows={3} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })}
+                  className="mt-1 block w-full rounded-lg bg-surface-container-high p-3" />
+              </label>
+              <label className="mt-3 block text-sm">Map image URL
+                <input value={form.mapImage} onChange={event => setForm({ ...form, mapImage: event.target.value })}
+                  className="mt-1 block min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
+              </label>
+              <button type="button" onClick={() => setImagePickerOpen(true)} className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm text-primary">
+                <Search className="size-4" aria-hidden="true" /> Find an image
+              </button>
+            </details>
+            {error && <p role="alert" className="text-sm text-error">{error}</p>}
+            <button type="submit" disabled={!form.name.trim() || saving}
+              className="min-h-11 rounded-lg bg-primary px-4 font-semibold text-on-primary disabled:opacity-50">
+              {saving ? 'Saving…' : form.id ? 'Save changes' : 'Create campaign'}
+            </button>
+          </form>
+        </Modal>
       )}
-
-      {/* Campaign list */}
-      <div className="space-y-3">
-        {campaigns.map(campaign => (
-          <div
-            key={campaign.id}
-            className="bg-surface-container rounded-xl p-5 flex items-center justify-between group hover:bg-surface-container-high transition-colors cursor-pointer"
-            onClick={() => onSelectCampaign(campaign.id)}
-          >
-            <div className="flex items-center gap-4 min-w-0">
-              {campaign.mapImage ? (
-                <div className="w-12 h-12 rounded-lg bg-cover bg-center shrink-0 border border-outline/10" style={{ backgroundImage: `url(${campaign.mapImage})` }} />
-              ) : (
-                <div className="w-12 h-12 rounded-lg bg-surface-container-highest flex items-center justify-center shrink-0 border border-outline/10 text-outline">
-                  <Map className="w-6 h-6" />
-                </div>
-              )}
-              <div className="min-w-0">
-                <h3 className="text-base font-bold text-on-surface truncate">{campaign.name}</h3>
-                {campaign.description && (
-                  <p className="text-sm text-outline truncate mt-0.5">{campaign.description}</p>
-                )}
-                <p className="text-xs text-outline mt-1">
-                  {campaign.sessionCount != null && campaign.sessionCount > 0 && (
-                    <span className="font-semibold text-on-surface-variant mr-1.5">{campaign.sessionCount} session{campaign.sessionCount !== 1 ? 's' : ''} ·</span>
-                  )}
-                  Started {new Date(campaign.createdAt).toLocaleDateString()}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0 ml-4">
-              <button
-                onClick={e => { e.stopPropagation(); startEdit(campaign); }}
-                className="p-2 text-outline hover:text-primary hover:bg-primary/10 rounded-lg transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
-                title="Edit campaign"
-              >
-                <Edit2 className="w-4 h-4" />
-              </button>
-              <button
-                onClick={e => { e.stopPropagation(); onDeleteCampaign(campaign.id); }}
-                className="p-2 text-outline hover:text-error hover:bg-error/10 rounded-lg transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
-                title="Delete campaign"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-              <ChevronRight className="w-5 h-5 text-outline" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+      <ImagePickerModal isOpen={imagePickerOpen} onClose={() => setImagePickerOpen(false)}
+        onSelect={mapImage => setForm(current => current ? { ...current, mapImage } : current)} />
+    </section>
   );
-
-};
+}

@@ -45,6 +45,11 @@ describe('clean5eTags', () => {
     expect(clean5eTags(undefined as unknown as string)).toBe('');
   });
 
+  it('turns recharge tags into readable recharge ranges', () => {
+    expect(clean5eTags('Petrifying Breath {@recharge 5}')).toBe('Petrifying Breath (Recharge 5–6)');
+    expect(clean5eTags('Fire Breath {@recharge}')).toBe('Fire Breath (Recharge 6)');
+  });
+
   it('converts {@atk mw} to "Melee Weapon Attack:"', () => {
     expect(clean5eTags('{@atk mw}')).toBe('Melee Weapon Attack:');
   });

@@ -89,7 +89,7 @@ export const HueEncounterControl: React.FC<HueEncounterControlProps> = ({ enable
   };
 
   return <>
-    <button onClick={() => setOpen(true)} title="Hue scene control" aria-label="Hue scene control" aria-expanded={open} className="flex items-center gap-1.5 rounded-lg border border-outline/20 px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-outline transition-colors hover:text-on-surface">
+    <button onClick={() => setOpen(true)} title="Hue scene control" aria-label="Hue scene control" aria-expanded={open} className="flex items-center gap-1.5 rounded-lg border border-outline/20 px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant transition-colors hover:text-on-surface">
       <Lightbulb className="h-3.5 w-3.5" /><span className="hidden sm:inline">Hue</span>
     </button>
     {error && !open && <p role="status" className="text-xs text-amber-300">{error}</p>}

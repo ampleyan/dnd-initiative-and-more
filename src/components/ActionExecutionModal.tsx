@@ -381,13 +381,13 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
           className="flex items-center gap-3 px-3 py-2 text-left flex-1 min-w-0"
         >
           <div className={`shrink-0 w-4 h-4 border-2 flex items-center justify-center transition-colors ${isMultiTarget ? 'rounded' : 'rounded-full'} ${isSelected ? boxSel : boxIdle}`}>
-            {isSelected && <span className={`font-black text-white leading-none ${isMultiTarget ? 'text-[9px]' : 'w-2 h-2 rounded-full bg-white block'}`}>{isMultiTarget ? '✓' : ''}</span>}
+            {isSelected && <span className={`font-black text-white leading-none ${isMultiTarget ? 'text-[10px]' : 'w-2 h-2 rounded-full bg-white block'}`}>{isMultiTarget ? '✓' : ''}</span>}
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-bold text-on-surface truncate">{c.name}</span>
               <div className="flex items-center gap-1.5 ml-2 shrink-0">
-                {self && <span className="text-[8px] font-black uppercase text-primary/60">Self</span>}
+                {self && <span className="text-[10px] font-black uppercase text-primary/60">Self</span>}
                 <span className="text-[10px] font-mono text-outline">{c.hp.current}/{c.hp.max}</span>
               </div>
             </div>
@@ -414,7 +414,7 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
 
   const renderGroup = (group: typeof targets, label: string, labelColor: string) => group.length === 0 ? null : (
     <div>
-      <span className={`text-[9px] font-black uppercase tracking-widest ${labelColor} block mb-1`}>{label}</span>
+      <span className={`text-[10px] font-black uppercase tracking-widest ${labelColor} block mb-1`}>{label}</span>
       <div className="space-y-1">{group.map(renderTarget)}</div>
     </div>
   );
@@ -464,7 +464,7 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
                           { label: 'Components', value: spellData.components },
                         ].map(({ label, value }) => value ? (
                           <div key={label}>
-                            <p className="text-[9px] text-outline uppercase tracking-widest">{label}</p>
+                            <p className="text-[10px] text-outline uppercase tracking-widest">{label}</p>
                             <p className="text-[10px] text-on-surface-variant leading-tight">{value}</p>
                           </div>
                         ) : null)}
@@ -489,7 +489,7 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
                             </button>
                           </div>
                           <div className="flex items-center justify-between pt-1.5 border-t border-pink-500/10">
-                            <label className="text-[8px] font-black uppercase tracking-wider text-outline/60">Autoplay on Apply</label>
+                            <label className="text-[10px] font-black uppercase tracking-wider text-outline/60">Autoplay on Apply</label>
                             <button
                               onClick={() => {
                                 onAutoplayEnabledChange?.(!autoplayEnabled);
@@ -508,7 +508,7 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
                       />
                       {spellData.higherLevels && (
                         <div className="pt-2 border-t border-white/5">
-                          <p className="text-[9px] font-bold text-outline uppercase tracking-widest mb-0.5">At Higher Levels</p>
+                          <p className="text-[10px] font-bold text-outline uppercase tracking-widest mb-0.5">At Higher Levels</p>
                           <p className="text-[10px] text-outline/60 leading-relaxed">{spellData.higherLevels}</p>
                         </div>
                       )}
@@ -534,7 +534,7 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
                       <label className="text-[10px] uppercase font-bold text-outline tracking-widest">
                         Targets{selectedTargetIds.size > 0 ? ` (${selectedTargetIds.size})` : ''}
                       </label>
-                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${
                         isMultiTarget
                           ? 'text-amber-400 bg-amber-500/10 border-amber-500/20'
                           : 'text-outline/70 bg-white/5 border-white/10'

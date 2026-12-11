@@ -41,6 +41,7 @@ interface EncounterCreatorProps {
   players: Player[];
   sounds?: Sound[];
   initialCombatants?: Combatant[];
+  initialParty?: Player[];
   initialName?: string;
   initialFolder?: string;
   initialBackgroundImage?: string;
@@ -96,6 +97,31 @@ function parseYoutubeId(url: string): string | null {
   return null;
 }
 
+function toPlayerCombatant(player: Player): Combatant {
+  return {
+    id: uuid(),
+    playerId: player.id,
+    name: player.name,
+    type: 'player',
+    initiative: 0,
+    hp: { current: Math.min(player.hp_current ?? player.hp_max, player.hp_max), max: player.hp_max },
+    ac: player.ac,
+    speed: player.speed,
+    subtitle: player.subtitle,
+    avatar: player.avatar,
+    conditions: [],
+    tags: [],
+    stats: { ...player.stats },
+    actions: player.actions ?? [],
+    abilities: player.abilities ?? [],
+    spells: player.spells ?? [],
+    spellIds: player.spellIds,
+    featureIds: player.featureIds,
+    spellSlots: player.spellSlots,
+    featureUses: player.featureUses,
+  };
+}
+
 export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
   isOpen,
   onClose,
@@ -103,6 +129,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
   players,
   sounds = [],
   initialCombatants = [],
+  initialParty,
   initialName,
   initialFolder = '',
   initialBackgroundImage = '',
@@ -150,7 +177,8 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setCurrentCombatants(initialCombatants);
+      const roster = initialParty?.map(toPlayerCombatant) ?? initialCombatants;
+      setCurrentCombatants(roster);
       setEncounterName(initialName || 'New Encounter');
       setBackgroundImageUrl(initialBackgroundImage);
       setYoutubeUrl(initialYoutubeUrl);
@@ -163,7 +191,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
       setSourceFilter('');
       setVisibleCount(30);
       setLibraryTab('monsters');
-      if (initialCombatants.length === 0) setMobileView('library');
+      if (roster.length === 0) setMobileView('library');
       else setMobileView('roster');
       setBudgetDifficulty(initialBudget?.targetDifficulty ?? 'medium');
       setBudgetDmAdjustment(initialBudget?.dmAdjustment ?? 0);
@@ -245,24 +273,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
       setCurrentCombatants(prev => prev.filter(c => c.playerId !== player.id && c.id !== `player-${player.id}`));
       return;
     }
-    const newCombatant: Combatant = {
-      id: uuid(),
-      playerId: player.id,
-      name: player.name,
-      type: 'player',
-      initiative: 0,
-      hp: { current: Math.min(player.hp_current ?? player.hp_max, player.hp_max), max: player.hp_max },
-      ac: player.ac,
-      speed: player.speed,
-      subtitle: player.subtitle,
-      avatar: player.avatar,
-      conditions: [],
-      tags: [],
-      stats: { ...player.stats },
-      actions: player.actions ?? [],
-      abilities: player.abilities ?? [],
-      spells: player.spells ?? [],
-    };
+    const newCombatant = toPlayerCombatant(player);
     setCurrentCombatants(prev => [...prev, newCombatant]);
   };
 
@@ -273,24 +284,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
   const addAllPlayers = () => {
     const newCombatants: Combatant[] = players
       .filter(p => !currentCombatants.some(c => c.playerId === p.id || c.id === `player-${p.id}`))
-      .map(p => ({
-        id: uuid(),
-        playerId: p.id,
-        name: p.name,
-        type: 'player' as const,
-        initiative: 0,
-        hp: { current: Math.min(p.hp_current ?? p.hp_max, p.hp_max), max: p.hp_max },
-        ac: p.ac,
-        speed: p.speed,
-        subtitle: p.subtitle,
-        avatar: p.avatar,
-        conditions: [],
-        tags: [],
-        stats: { ...p.stats },
-        actions: p.actions ?? [],
-        abilities: p.abilities ?? [],
-        spells: p.spells ?? [],
-      }));
+      .map(toPlayerCombatant);
     if (newCombatants.length > 0) setCurrentCombatants(prev => [...prev, ...newCombatants]);
   };
 
@@ -386,7 +380,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
       </header>
 
       {/* Mobile tab bar */}
-      <div className="md:hidden flex border-b border-white/5 shrink-0">
+      <div className="lg:hidden flex border-b border-white/5 shrink-0">
         {([
           { key: 'library', icon: BookOpen, label: 'Library' },
           { key: 'roster',  icon: Swords,   label: 'Roster' },
@@ -408,7 +402,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
 
       <div className="flex-1 flex overflow-hidden">
         {/* Left Column: Library Explorer */}
-        <aside className={cn("flex-col bg-[#05070A] border-r border-white/5", mobileView === 'library' ? "flex flex-1 md:flex-none md:w-80" : "hidden md:flex md:w-80")}>
+        <aside className={cn("flex-col bg-[#05070A] border-r border-white/5", mobileView === 'library' ? "flex flex-1 lg:flex-none lg:w-64 xl:w-80" : "hidden lg:flex lg:w-64 xl:w-80")}>
           <div className="p-6 space-y-4">
             <div className="flex items-center gap-2 text-outline">
               <Search className="w-4 h-4" />
@@ -548,7 +542,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
         </aside>
 
         {/* Center Column: Current Combatants */}
-        <main className={cn("flex-col bg-[#0A0C12] relative", mobileView === 'roster' ? "flex flex-1" : "hidden md:flex md:flex-1")}>
+        <main className={cn("min-w-0 flex-col bg-[#0A0C12] relative", mobileView === 'roster' ? "flex flex-1" : "hidden lg:flex lg:flex-1")}>
           <div className="p-4 sm:p-8 flex-1 overflow-y-auto custom-scrollbar">
             <div className="max-w-2xl mx-auto space-y-6">
               {/* Difficulty detail */}
@@ -808,7 +802,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
         </main>
 
         {/* Right Column: Atmosphere & Ambience */}
-        <aside className={cn("flex-col bg-[#05070A] border-l border-white/5 overflow-y-auto custom-scrollbar", mobileView === 'settings' ? "flex flex-1 md:flex-none md:w-80" : "hidden md:flex md:w-80")}>
+        <aside className={cn("flex-col bg-[#05070A] border-l border-white/5 overflow-y-auto custom-scrollbar", mobileView === 'settings' ? "flex flex-1 lg:flex-none lg:w-64 xl:w-80" : "hidden lg:flex lg:w-64 xl:w-80")}>
           <div className="p-8 space-y-10">
             <section className="space-y-4">
               <div className="flex items-center gap-2 text-outline">

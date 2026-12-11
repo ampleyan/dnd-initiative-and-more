@@ -115,7 +115,7 @@ const RELEASES: Release[] = [
       {
         icon: '🧰',
         title: 'Repair Missing Monster Traits',
-        description: 'Use Import → Repair monster traits to backfill missing trait data for existing monsters without overwriting local stat changes.',
+        description: 'Use Settings → Maintenance → Repair monster traits to backfill missing trait data for existing monsters without overwriting local stat changes.',
       },
       {
         icon: '📝',

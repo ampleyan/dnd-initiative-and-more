@@ -1,18 +1,19 @@
 import React, { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Combatant, Encounter, EncounterStats, LogEntry, MonsterTemplate, PolymorphForm } from '../types';
+import { Combatant, Encounter, EncounterStats, LogEntry, MonsterTemplate, PolymorphForm, type CombatantUpdateOptions } from '../types';
 import { CONDITIONS } from '../constants';
 import { uuid } from '../lib/utils';
 import { api } from '../api/client';
 import { sortWithCompanions, applyTurnStart } from '../lib/combatantUtils';
 import { useToast } from './useToast';
-import { computeEncounterStats, enrichStatsFromLog, CombatantTracking } from '../lib/encounterStats';
+import { computeEncounterStats, enrichStatsFromLog, getEncounterOutcome, isHostileCombatant, recordRoundDuration, CombatantTracking } from '../lib/encounterStats';
 
 export type EncounterSnapshot = {
   combatants: Combatant[];
   currentRound: number;
   currentTurnIndex: number;
   combatantTracking: CombatantTracking;
+  log: LogEntry[];
 };
 
 export interface CombatActionsParams {
@@ -38,7 +39,8 @@ export interface CombatActionsParams {
   setIsInitiativeModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsEditModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setEncounterStats: React.Dispatch<React.SetStateAction<EncounterStats | null>>;
-  combatLog: LogEntry[];
+  combatLogRef: React.MutableRefObject<LogEntry[]>;
+  setCombatLog: (entries: LogEntry[]) => void;
   isSyncingRef: React.MutableRefObject<number>;
   lastWriteEndRef: React.MutableRefObject<number>;
   roundStartTimeRef: React.MutableRefObject<number | null>;
@@ -87,7 +89,8 @@ export function useCombatActions(params: CombatActionsParams) {
     setIsInitiativeModalOpen,
     setIsEditModalOpen,
     setEncounterStats,
-    combatLog,
+    combatLogRef,
+    setCombatLog,
     isSyncingRef,
     lastWriteEndRef,
     roundStartTimeRef,
@@ -101,6 +104,26 @@ export function useCombatActions(params: CombatActionsParams) {
   const [pendingConChecks, setPendingConChecks] = useState<Record<string, number>>({});
   const wasEncounterActiveRef = React.useRef(isEncounterActive);
   const playerPatchControllersRef = React.useRef<Map<string, AbortController>>(new Map());
+  // Writes that failed to reach the server, keyed so a later success for the same
+  // combatant (or turn) clears them. The DM sees a count and can retry.
+  const unsyncedRef = React.useRef<Map<string, () => Promise<unknown>>>(new Map());
+  const [unsyncedCount, setUnsyncedCount] = useState(0);
+  const markSynced = useCallback((key: string) => {
+    if (unsyncedRef.current.delete(key)) setUnsyncedCount(unsyncedRef.current.size);
+  }, []);
+  const markUnsynced = useCallback((key: string, retry: () => Promise<unknown>, message: string) => {
+    const isNew = !unsyncedRef.current.has(key);
+    unsyncedRef.current.set(key, retry);
+    setUnsyncedCount(unsyncedRef.current.size);
+    if (isNew) showError(message);
+  }, [showError]);
+  const retryUnsynced = useCallback(async () => {
+    const entries = [...unsyncedRef.current.entries()];
+    const results = await Promise.allSettled(entries.map(([, retry]) => retry()));
+    results.forEach((result, i) => { if (result.status === 'fulfilled') unsyncedRef.current.delete(entries[i][0]); });
+    setUnsyncedCount(unsyncedRef.current.size);
+    if (unsyncedRef.current.size > 0) showError('Still not saved. Check that this device is connected to the tracker, then retry.');
+  }, [showError]);
 
   const resetHistory = useCallback(() => {
     setActionHistory([]);
@@ -112,8 +135,12 @@ export function useCombatActions(params: CombatActionsParams) {
     wasEncounterActiveRef.current = isEncounterActive;
   }, [isEncounterActive, resetHistory]);
 
+  const captureSnapshot = (): EncounterSnapshot => ({
+    combatants, currentRound, currentTurnIndex, combatantTracking, log: combatLogRef.current,
+  });
+
   const pushSnapshot = () => {
-    const snap: EncounterSnapshot = { combatants: [...combatants], currentRound, currentTurnIndex, combatantTracking: { ...combatantTracking } };
+    const snap = captureSnapshot();
     setActionHistory(h => {
       const next = [...h, snap];
       return next.length > 20 ? next.slice(-20) : next;
@@ -148,32 +175,35 @@ export function useCombatActions(params: CombatActionsParams) {
     }
   };
 
-  const handleUpdateCombatant = (incoming: Combatant, damageType?: string, actionName?: string) => {
+  const handleUpdateCombatant = (incoming: Combatant, options?: CombatantUpdateOptions) => {
+    const { isDamage, damageType, actionName, actionCategory, actor } = options ?? {};
     let updated = incoming;
     const prev = combatants.find(c => c.id === updated.id);
-    const activeCombatant = combatants.find(c => c.isCurrentTurn);
+    const activeCombatant = actor ?? combatants.find(c => c.isCurrentTurn);
     if (prev && isEncounterActive) {
       pushSnapshot();
-      const delta = updated.hp.current - prev.hp.current;
-      if (delta !== 0) {
-        const dmg = -delta;
+      const formChanged = !!updated.polymorphForm !== !!prev.polymorphForm;
+      const delta = formChanged ? 0 : updated.hp.current - prev.hp.current;
+      const absorbed = isDamage ? Math.max(0, (prev.tempHp ?? 0) - (updated.tempHp ?? 0)) : 0;
+      const dmg = Math.max(0, -delta) + absorbed;
+      if (dmg > 0 || delta > 0) {
         const blank = (c: Combatant) => ({ damageTaken: 0, healingReceived: 0, damageDone: 0, kills: 0, name: c.name, type: c.type });
         setCombatantTracking(t => {
           const target = t[updated.id] ?? blank(updated);
           const next: typeof t = {
             ...t,
-            [updated.id]: delta < 0
+            [updated.id]: dmg > 0
               ? { ...target, damageTaken: target.damageTaken + dmg }
               : { ...target, healingReceived: target.healingReceived + delta },
           };
-          if (delta < 0 && activeCombatant && activeCombatant.id !== updated.id) {
+          if (dmg > 0 && activeCombatant && activeCombatant.id !== updated.id) {
             const actor = next[activeCombatant.id] ?? blank(activeCombatant);
             next[activeCombatant.id] = { ...actor, damageDone: actor.damageDone + dmg };
           }
           return next;
         });
-        if (delta < 0) {
-          addLogEntry({ type: 'damage', actorName: activeCombatant?.name ?? 'Unknown', actorId: activeCombatant?.id, targetName: updated.name, targetId: updated.id, value: dmg, damageType, actionName });
+        if (dmg > 0) {
+          addLogEntry({ type: 'damage', actorName: activeCombatant?.name ?? 'Unknown', actorId: activeCombatant?.id, targetName: updated.name, targetId: updated.id, value: dmg, damageType, actionName, actionCategory });
           if (prev.hp.current > 0 && updated.hp.current <= 0) {
             if (updated.polymorphForm) {
               const f = updated.polymorphForm;
@@ -216,7 +246,7 @@ export function useCombatActions(params: CombatActionsParams) {
             if (updated.type === 'player' && !updated.deathSaves) {
               updated = { ...updated, deathSaves: { successes: 0, failures: 0, stable: false } };
             }
-            if (activeCombatant && activeCombatant.id !== updated.id) {
+            if (isHostileCombatant(updated) && activeCombatant && !isHostileCombatant(activeCombatant)) {
               setCombatantTracking(t => {
                 const actor = t[activeCombatant.id] ?? { damageTaken: 0, healingReceived: 0, damageDone: 0, kills: 0, name: activeCombatant.name, type: activeCombatant.type };
                 return { ...t, [activeCombatant.id]: { ...actor, kills: actor.kills + 1 } };
@@ -225,7 +255,7 @@ export function useCombatActions(params: CombatActionsParams) {
           }
         }
         if (delta > 0) {
-          addLogEntry({ type: 'heal', actorName: activeCombatant?.name ?? updated.name, actorId: activeCombatant?.id ?? updated.id, targetName: updated.name, targetId: updated.id, value: delta, actionName });
+          addLogEntry({ type: 'heal', actorName: activeCombatant?.name ?? updated.name, actorId: activeCombatant?.id ?? updated.id, targetName: updated.name, targetId: updated.id, value: delta, actionName, actionCategory });
         }
       }
       const newConditions = updated.conditions.filter(id => !prev.conditions.includes(id));
@@ -244,11 +274,14 @@ export function useCombatActions(params: CombatActionsParams) {
 
     if (isDbAvailable) {
       isSyncingRef.current++;
-      api.combatants.update(updated.id, combatantWithEncounter)
-        .then(() => { isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now(); })
+      const syncKey = `combatant:${updated.id}`;
+      const persist = () => api.combatants.update(updated.id, combatantWithEncounter);
+      persist()
+        .then(() => { isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now(); markSynced(syncKey); })
         .catch((e: unknown) => {
           isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now();
           console.error('Failed to persist combatant update', e);
+          markUnsynced(syncKey, persist, `${updated.name} wasn't saved. The player view may be out of date. Use Retry in the combat header.`);
         });
 
       if (updated.type === 'player' && updated.playerId) {
@@ -310,7 +343,7 @@ export function useCombatActions(params: CombatActionsParams) {
     api.combatants.bulkUpdate(
       currentEncounterId,
       snapshot.combatants.map(c => ({ ...c, encounterId: currentEncounterId })),
-      { currentRound: snapshot.currentRound, currentTurnIndex: snapshot.currentTurnIndex }
+      { currentRound: snapshot.currentRound, currentTurnIndex: snapshot.currentTurnIndex, trackingData: snapshot.combatantTracking }
     ).catch((error: unknown) => console.error(`[${action}] persist failed:`, error));
 
     for (const combatant of snapshot.combatants) {
@@ -326,26 +359,28 @@ export function useCombatActions(params: CombatActionsParams) {
   const handleUndo = () => {
     if (actionHistory.length === 0) return;
     const snap = actionHistory[actionHistory.length - 1];
-    const current: EncounterSnapshot = { combatants: [...combatants], currentRound, currentTurnIndex, combatantTracking: { ...combatantTracking } };
+    const current = captureSnapshot();
     setActionHistory(h => h.slice(0, -1));
     setRedoStack(r => [...r, current]);
     setCombatants(snap.combatants);
     setCurrentRound(snap.currentRound);
     setCurrentTurnIndex(snap.currentTurnIndex);
     setCombatantTracking(snap.combatantTracking);
+    setCombatLog(snap.log);
     persistSnapshot(snap, 'undo');
   };
 
   const handleRedo = () => {
     if (redoStack.length === 0) return;
     const snap = redoStack[redoStack.length - 1];
-    const current: EncounterSnapshot = { combatants: [...combatants], currentRound, currentTurnIndex, combatantTracking: { ...combatantTracking } };
+    const current = captureSnapshot();
     setRedoStack(r => r.slice(0, -1));
     setActionHistory(h => [...h, current]);
     setCombatants(snap.combatants);
     setCurrentRound(snap.currentRound);
     setCurrentTurnIndex(snap.currentTurnIndex);
     setCombatantTracking(snap.combatantTracking);
+    setCombatLog(snap.log);
     persistSnapshot(snap, 'redo');
   };
 
@@ -397,11 +432,11 @@ export function useCombatActions(params: CombatActionsParams) {
       }
     }
 
-    if (nextIndex === 0) {
+    if (nextRound !== currentRound) {
       addLogEntry({ type: 'round_start', actorName: 'Round', detail: `Round ${nextRound}` });
       const now = Date.now();
       if (roundStartTimeRef.current !== null) {
-        roundDurationsRef.current = [...roundDurationsRef.current, now - roundStartTimeRef.current];
+        recordRoundDuration(roundDurationsRef.current, currentRound, now - roundStartTimeRef.current);
       }
       roundStartTimeRef.current = now;
     }
@@ -445,13 +480,15 @@ export function useCombatActions(params: CombatActionsParams) {
     if (isDbAvailable && currentEncounterId) {
       const encId = currentEncounterId;
       isSyncingRef.current++;
-      api.combatants.bulkUpdate(
+      const persistTurn = () => api.combatants.bulkUpdate(
         encId,
         updatedCombatants.map(c => ({ ...c, encounterId: encId })),
         { name: encounterName, currentRound: nextRound, currentTurnIndex: nextIndex, isEncounterActive: true, trackingData: combatantTracking }
-      )
+      );
+      persistTurn()
         .then(() => {
           isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now();
+          markSynced('turn');
           setSavedEncounters(prev =>
             prev.map(e => e.id === encId ? { ...e, currentRound: nextRound } : e)
           );
@@ -459,6 +496,7 @@ export function useCombatActions(params: CombatActionsParams) {
         .catch((e: unknown) => {
           isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now();
           console.error('Failed to persist turn change', e);
+          markUnsynced('turn', persistTurn, "The turn change wasn't saved. The player view may show the wrong turn. Use Retry in the combat header.");
         });
     }
   };
@@ -488,6 +526,11 @@ export function useCombatActions(params: CombatActionsParams) {
 
     pushSnapshot();
     setCombatants(updatedCombatants);
+    if (prevRound !== currentRound && roundStartTimeRef.current !== null) {
+      const now = Date.now();
+      recordRoundDuration(roundDurationsRef.current, currentRound, now - roundStartTimeRef.current);
+      roundStartTimeRef.current = now;
+    }
     setCurrentRound(prevRound);
     setCurrentTurnIndex(prevIndex);
     setSelectedCombatantId(prevCombatant.id);
@@ -495,18 +538,21 @@ export function useCombatActions(params: CombatActionsParams) {
     if (isDbAvailable && currentEncounterId) {
       const encId = currentEncounterId;
       isSyncingRef.current++;
-      api.combatants.bulkUpdate(
+      const persistTurn = () => api.combatants.bulkUpdate(
         encId,
         updatedCombatants.map(c => ({ ...c, encounterId: encId })),
         { name: encounterName, currentRound: prevRound, currentTurnIndex: prevIndex, isEncounterActive: true, trackingData: combatantTracking }
-      )
+      );
+      persistTurn()
         .then(() => {
           isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now();
+          markSynced('turn');
           setSavedEncounters(prev => prev.map(e => e.id === encId ? { ...e, currentRound: prevRound } : e));
         })
         .catch((e: unknown) => {
           isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now();
           console.error('Failed to persist prev-turn change', e);
+          markUnsynced('turn', persistTurn, "The turn change wasn't saved. The player view may show the wrong turn. Use Retry in the combat header.");
         });
     }
   };
@@ -591,6 +637,7 @@ export function useCombatActions(params: CombatActionsParams) {
 
     setCombatantTracking({});
     resetHistory();
+    setCombatLog([]);
     roundDurationsRef.current = [];
     roundStartTimeRef.current = Date.now();
     autoEndingRef.current = false;
@@ -607,14 +654,16 @@ export function useCombatActions(params: CombatActionsParams) {
     if (isDbAvailable && currentEncounterId) {
       const encId = currentEncounterId;
       isSyncingRef.current++;
-      Promise.all(finalCombatants.map(c => api.combatants.update(c.id, { ...c, encounterId: encId })))
-        .then(() => api.encounters.update(encId, {
+      api.combatants.bulkUpdate(encId, finalCombatants, {
           name: encounterName,
           currentRound: 1,
           currentTurnIndex: 0,
           isEncounterActive: true,
           showSummary: false,
-        }))
+          encounterStats: null,
+          completedAt: null,
+          trackingData: {},
+        })
         .then(() => { isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now(); })
         .catch((e: unknown) => {
           isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now();
@@ -625,17 +674,16 @@ export function useCombatActions(params: CombatActionsParams) {
 
   const handleEndEncounter = async () => {
     if (roundStartTimeRef.current !== null) {
-      roundDurationsRef.current = [...roundDurationsRef.current, Date.now() - roundStartTimeRef.current];
+      recordRoundDuration(roundDurationsRef.current, currentRound, Date.now() - roundStartTimeRef.current);
       roundStartTimeRef.current = null;
     }
-    const rawStats = computeEncounterStats(combatants, currentRound, combatantTracking);
-    const stats = enrichStatsFromLog({ ...rawStats, roundDurations: roundDurationsRef.current }, combatLog);
+    const rawStats = computeEncounterStats(combatants, Math.max(currentRound, roundDurationsRef.current.length), combatantTracking);
+    const stats = enrichStatsFromLog({ ...rawStats, roundDurations: roundDurationsRef.current }, combatLogRef.current);
     roundDurationsRef.current = [];
     setCombatantTracking({});
     setEncounterStats(stats);
 
-    const allFallen = combatants.filter(c => c.type === 'player').every(c => c.hp.current <= 0);
-    addLogEntry({ type: 'encounter_end', actorName: 'Encounter', detail: allFallen ? 'Defeat' : 'Victory!' });
+    addLogEntry({ type: 'encounter_end', actorName: 'Encounter', detail: getEncounterOutcome(combatants) });
     setIsEncounterActive(false);
     resetHistory();
     setShowSummary(true);
@@ -648,7 +696,7 @@ export function useCombatActions(params: CombatActionsParams) {
 
     try {
       if (currentEncounterId) {
-        await api.encounters.update(currentEncounterId, {
+        const result = await api.combatants.bulkUpdate(currentEncounterId, updatedCombatants, {
           name: encounterName,
           currentRound: 1,
           currentTurnIndex: 0,
@@ -657,13 +705,10 @@ export function useCombatActions(params: CombatActionsParams) {
           encounterStats: stats,
           completedAt: new Date().toISOString(),
         });
+        if (result.encounterStats) setEncounterStats(current => current === stats ? result.encounterStats! : current);
 
         setSavedEncounters(prev => prev.map(e =>
           e.id === currentEncounterId ? { ...e, isEncounterActive: false } : e
-        ));
-
-        await Promise.all(updatedCombatants.map(c =>
-          api.combatants.update(c.id, { ...c, encounterId: currentEncounterId! })
         ));
 
         for (const controller of playerPatchControllersRef.current.values()) {
@@ -777,6 +822,8 @@ export function useCombatActions(params: CombatActionsParams) {
     pendingConChecks,
     triggerConCheck,
     clearConCheck,
+    unsyncedCount,
+    retryUnsynced,
     handlePolymorph,
     handleRevertPolymorph,
   };

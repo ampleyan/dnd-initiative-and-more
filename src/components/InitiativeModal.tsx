@@ -18,7 +18,7 @@ const CombatantRow: React.FC<CombatantRowProps> = ({ c, initiatives, setInitiati
       <AvatarImg src={c.avatar} name={c.name} className="w-8 h-8 rounded-lg shrink-0" />
       <div className="flex-1 min-w-0">
         <p className="font-bold text-sm text-on-surface leading-none truncate">{c.name}</p>
-        <p className="text-[9px] text-outline/60 mt-0.5">
+        <p className="text-[10px] text-outline/60 mt-0.5">
           DEX {dexMod >= 0 ? `+${dexMod}` : dexMod}
         </p>
       </div>
@@ -135,7 +135,7 @@ export const InitiativeModal: React.FC<InitiativeModalProps> = ({
             <div className="flex items-center justify-between mb-2">
               <span className="text-[10px] font-black uppercase tracking-widest text-primary/70">Players</span>
               {activePlayers.length > 0 && (
-                <button onClick={() => rollFor(playerIds)} className="text-[9px] font-bold text-outline/50 hover:text-primary transition-colors flex items-center gap-1">
+                <button onClick={() => rollFor(playerIds)} className="text-[10px] font-bold text-outline/50 hover:text-primary transition-colors flex items-center gap-1">
                   <Dices className="w-3 h-3" /> Roll
                 </button>
               )}
@@ -150,7 +150,7 @@ export const InitiativeModal: React.FC<InitiativeModalProps> = ({
             <div className="flex items-center justify-between mb-2">
               <span className="text-[10px] font-black uppercase tracking-widest text-error/70">Enemies</span>
               {enemies.length > 0 && (
-                <button onClick={() => rollFor(enemyIds)} className="text-[9px] font-bold text-outline/50 hover:text-error transition-colors flex items-center gap-1">
+                <button onClick={() => rollFor(enemyIds)} className="text-[10px] font-bold text-outline/50 hover:text-error transition-colors flex items-center gap-1">
                   <Dices className="w-3 h-3" /> Roll
                 </button>
               )}

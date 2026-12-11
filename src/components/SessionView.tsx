@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, ChevronLeft, Swords, Edit2, Check, X, ExternalLink, Link2, Link2Off, Zap, BookOpen, MapPin, Users, Scroll, Settings } from 'lucide-react';
 import { Campaign, Session, Encounter, Player, Sound } from '../types';
 import { AvatarImg } from './AvatarImg';
+import { EncounterVault } from './EncounterVault';
+import { CampaignAssignment, type AssignCampaign } from './CampaignAssignment';
+import { Modal } from './Modal';
 import { SaveEncounterModal } from './SaveEncounterModal';
 
 function daysAgo(dateStr: string): string {
@@ -29,6 +32,10 @@ const YON_MAP = 'https://5e.tools/img/adventure/WBtW/072-map-4.1-yon.webp';
 
 interface SessionViewProps {
   campaign: Campaign;
+  campaigns?: Campaign[];
+  onCampaignAssignment?: AssignCampaign;
+  onNewCampaignEncounter?: (campaignId: string) => void;
+  onCreateCharacter?: (data: Partial<Player>) => Promise<Player>;
   sessions: Session[];
   players: Player[];
   allEncounters: Encounter[];
@@ -48,8 +55,12 @@ interface SessionViewProps {
 
 export const SessionView: React.FC<SessionViewProps> = ({
   campaign,
+  campaigns = [],
+  onCampaignAssignment,
+  onNewCampaignEncounter,
+  onCreateCharacter,
   sessions,
-  players,
+  players: allPlayers,
   allEncounters,
   isEncounterActive,
   currentEncounterName,
@@ -64,7 +75,34 @@ export const SessionView: React.FC<SessionViewProps> = ({
   onUpdateEncounter,
   sounds,
 }) => {
-  const [activeSubtab, setActiveSubtab] = useState<'overview' | 'lore' | 'now'>('overview');
+  const [activeSubtab, setActiveSubtab] = useState<'overview' | 'encounters' | 'characters' | 'lore' | 'now'>('encounters');
+  const [assignmentKind, setAssignmentKind] = useState<'encounters' | 'players' | null>(null);
+  const [creatingCharacter, setCreatingCharacter] = useState(false);
+  const [characterSaving, setCharacterSaving] = useState(false);
+  const [characterError, setCharacterError] = useState('');
+  const players = allPlayers.filter(player => player.campaignId === campaign.id);
+
+  const createCharacter = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!onCreateCharacter || characterSaving) return;
+    const values = new FormData(event.currentTarget);
+    const name = String(values.get('name') ?? '').trim();
+    if (!name) return;
+    setCharacterSaving(true);
+    setCharacterError('');
+    try {
+      await onCreateCharacter({
+        name, campaignId: campaign.id, hp_max: Number(values.get('hp')), ac: Number(values.get('ac')),
+        subtitle: String(values.get('subtitle') ?? '').trim(),
+        stats: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+      });
+      setCreatingCharacter(false);
+    } catch (error) {
+      setCharacterError(error instanceof Error ? error.message : 'Could not create the character.');
+    } finally {
+      setCharacterSaving(false);
+    }
+  };
   const [showNewSession, setShowNewSession] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDate, setNewDate] = useState(new Date().toISOString().slice(0, 10));
@@ -136,15 +174,17 @@ export const SessionView: React.FC<SessionViewProps> = ({
 
   const thisCampaignEncounters = allEncounters.filter(e => e.campaignId === campaign.id);
   const campaignEncounters = thisCampaignEncounters.filter(e => e.sessionId);
+  const totalEncounters = thisCampaignEncounters.length;
   const unassigned = thisCampaignEncounters.filter(e => !e.sessionId);
-  const totalEncounters = campaignEncounters.length;
   const totalRounds = campaignEncounters.reduce((sum, e) => sum + (e.encounterStats?.totalRounds ?? 0), 0);
   const totalEnemies = campaignEncounters.reduce((sum, e) => sum + (e.encounterStats?.enemiesDefeated ?? 0), 0);
   const visibleSessions = showAllSessions ? sessions : sessions.slice(0, 5);
   const recentEncounters = campaignEncounters.slice(-5).reverse();
 
   const SUBTABS = [
-    { id: 'overview' as const, label: 'Overview', Icon: Scroll },
+    { id: 'encounters' as const, label: 'Encounters', Icon: Swords },
+    { id: 'characters' as const, label: 'Characters', Icon: Users },
+    { id: 'overview' as const, label: 'Sessions', Icon: Scroll },
     { id: 'lore' as const, label: 'Lore', Icon: BookOpen },
     { id: 'now' as const, label: 'Now', Icon: Swords },
   ];
@@ -152,7 +192,7 @@ export const SessionView: React.FC<SessionViewProps> = ({
   return (
     <div className="min-h-full">
       {/* ── Header ── */}
-      <section className="mb-8 flex flex-col md:flex-row justify-between items-start md:items-end border-b border-outline/10 pb-6">
+      <section className="mb-4 border-b border-outline/10 pb-4">
         <div className="space-y-1">
           <button
             onClick={onBack}
@@ -161,10 +201,6 @@ export const SessionView: React.FC<SessionViewProps> = ({
             <ChevronLeft className="w-4 h-4" />
             All Campaigns
           </button>
-          <div className="flex items-center gap-2 mb-2">
-            <span className="h-px w-8 bg-primary inline-block" />
-            <span className="font-headline text-primary text-xs tracking-[0.3em] uppercase">DM Command Center</span>
-          </div>
           <div className="flex items-baseline gap-3 flex-wrap">
             {editingCampaign ? (
               <input
@@ -175,28 +211,16 @@ export const SessionView: React.FC<SessionViewProps> = ({
                 className="bg-surface-container-high border-none rounded-lg px-3 py-1 text-3xl md:text-4xl font-headline font-bold text-on-surface focus:ring-2 focus:ring-primary w-full max-w-sm"
               />
             ) : (
-              <h1 className="font-headline text-4xl md:text-5xl font-bold tracking-tight text-on-surface flex items-center gap-3 group">
+              <h1 className="font-headline text-2xl md:text-3xl font-bold tracking-tight text-on-surface flex items-center gap-3 group">
                 {campaign.name}
                 <button
                   onClick={() => setEditingCampaign(true)}
-                  className="opacity-0 group-hover:opacity-100 p-1.5 hover:bg-surface-container-highest rounded-lg transition-all text-outline hover:text-primary"
+                  className="p-1.5 hover:bg-surface-container-highest rounded-lg transition-all text-outline hover:text-primary"
                   title="Edit Campaign Details"
                 >
                   <Edit2 className="w-5 h-5" />
                 </button>
               </h1>
-            )}
-            {!editingCampaign && (
-              <div className="flex gap-2 items-center">
-                <span className="text-[10px] bg-white/5 border border-white/10 px-2 py-0.5 rounded text-outline font-headline">
-                  {sessions.length} SESSION{sessions.length !== 1 ? 'S' : ''}
-                </span>
-                {isEncounterActive && (
-                  <span className="text-[10px] bg-primary/10 border border-primary/20 px-2 py-0.5 rounded text-primary font-bold font-headline animate-pulse">
-                    LIVE
-                  </span>
-                )}
-              </div>
             )}
           </div>
           {editingCampaign && (
@@ -233,31 +257,15 @@ export const SessionView: React.FC<SessionViewProps> = ({
           )}
         </div>
 
-        <div className="flex gap-8 mt-6 md:mt-0 shrink-0 bg-surface-container/80 backdrop-blur-md p-4 rounded-xl border border-outline/10">
-          <div className="flex flex-col">
-            <span className="font-headline text-[10px] text-outline uppercase tracking-widest">Encounters</span>
-            <span className="text-on-surface text-base font-medium">{totalEncounters}</span>
-          </div>
-          <div className="flex flex-col">
-            <span className="font-headline text-[10px] text-outline uppercase tracking-widest">Rounds Fought</span>
-            <span className="text-on-surface text-base font-medium">{totalRounds > 0 ? totalRounds : '—'}</span>
-          </div>
-          <div className="flex flex-col">
-            <span className="font-headline text-[10px] text-outline uppercase tracking-widest">Started</span>
-            <span className="text-on-surface text-base font-medium">
-              {new Date(campaign.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}
-            </span>
-          </div>
-        </div>
       </section>
 
       {/* ── Subtab nav ── */}
-      <div className="flex gap-1 mb-8 border-b border-outline/10">
+      <div className="flex flex-wrap gap-1 mb-8 border-b border-outline/10">
         {SUBTABS.map(({ id, label, Icon }) => (
           <button
             key={id}
             onClick={() => setActiveSubtab(id)}
-            className={`flex items-center gap-2 px-5 py-2.5 text-xs font-headline uppercase tracking-widest border-b-2 -mb-px transition-colors ${
+            className={`flex items-center gap-2 px-2.5 sm:px-5 py-2.5 text-xs font-headline uppercase tracking-widest border-b-2 -mb-px transition-colors ${
               activeSubtab === id
                 ? 'text-primary border-primary'
                 : 'text-outline border-transparent hover:text-on-surface'
@@ -268,6 +276,75 @@ export const SessionView: React.FC<SessionViewProps> = ({
           </button>
         ))}
       </div>
+
+      {activeSubtab === 'encounters' && (
+        <section aria-label="Campaign encounters">
+          {onCampaignAssignment && (
+            <button type="button" className="mb-4 min-h-11 rounded-lg bg-primary/10 px-3 text-sm font-semibold text-primary"
+              onClick={() => setAssignmentKind('encounters')}>Assign existing encounters</button>
+          )}
+          <EncounterVault encounters={thisCampaignEncounters} players={players} onLoadEncounter={onOpenEncounter}
+            onNewEncounter={() => onNewCampaignEncounter?.(campaign.id)} onUpdateEncounter={onUpdateEncounter} sounds={sounds} />
+        </section>
+      )}
+
+      {activeSubtab === 'characters' && (
+        <section aria-label="Campaign characters" className="space-y-4 pb-8">
+          <div className="flex flex-wrap gap-2">
+            {onCreateCharacter && <button type="button" onClick={() => { setCharacterError(''); setCreatingCharacter(true); }}
+              className="min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-on-primary">New character</button>}
+            {onCampaignAssignment && <button type="button" onClick={() => setAssignmentKind('players')}
+              className="min-h-11 rounded-lg bg-primary/10 px-3 text-sm font-semibold text-primary">Assign existing characters</button>}
+          </div>
+          {players.length === 0 && <p className="text-sm text-on-surface-variant">No characters assigned to this campaign.</p>}
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {players.map(player => (
+              <li key={player.id} className="flex items-center gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3">
+                <AvatarImg src={player.avatar} name={player.name} className="size-10 shrink-0 rounded-lg" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-on-surface break-words">{player.name}</p>
+                  {player.subtitle && <p className="text-sm text-on-surface-variant">{player.subtitle}</p>}
+                  <p className="text-xs text-on-surface-variant">{player.hp_max} HP · AC {player.ac}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {assignmentKind && onCampaignAssignment && (
+        <CampaignAssignment
+          title={assignmentKind === 'encounters' ? 'Assign existing encounters' : 'Assign existing characters'}
+          records={(assignmentKind === 'encounters' ? allEncounters : allPlayers).filter(record => record.campaignId !== campaign.id)}
+          campaigns={campaigns} fixedCampaignId={campaign.id}
+          onAssign={(ids, campaignId) => onCampaignAssignment(assignmentKind, ids, campaignId)}
+          onClose={() => setAssignmentKind(null)} />
+      )}
+
+      {creatingCharacter && (
+        <Modal isOpen title="New character" onClose={() => { if (!characterSaving) setCreatingCharacter(false); }}>
+          <form onSubmit={createCharacter} className="space-y-4">
+            <label className="block text-sm">Name
+              <input name="name" required maxLength={120} className="mt-1 block min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
+            </label>
+            <label className="block text-sm">Class or description
+              <input name="subtitle" className="mt-1 block min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-sm">Max HP
+                <input name="hp" type="number" required min={1} defaultValue={10} className="mt-1 block min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
+              </label>
+              <label className="text-sm">Armor class
+                <input name="ac" type="number" required min={0} defaultValue={10} className="mt-1 block min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
+              </label>
+            </div>
+            {characterError && <p role="alert" className="text-sm text-error">{characterError}</p>}
+            <button type="submit" disabled={characterSaving} className="min-h-11 rounded-lg bg-primary px-4 font-semibold text-on-primary disabled:opacity-50">
+              {characterSaving ? 'Creating…' : 'Create character'}
+            </button>
+          </form>
+        </Modal>
+      )}
 
       {/* ══════════ OVERVIEW TAB ══════════ */}
       {activeSubtab === 'overview' && (

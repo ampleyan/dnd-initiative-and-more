@@ -49,6 +49,7 @@ export const HueSettingsPanel: React.FC<HueSettingsPanelProps> = ({
   const [discovering, setDiscovering] = useState(false);
   const [pairing, setPairing] = useState(false);
   const [loadingLights, setLoadingLights] = useState(false);
+  const [lastCheck, setLastCheck] = useState<{ at: Date; connected: boolean } | null>(null);
   const [testingEffect, setTestingEffect] = useState<string | null>(null);
   const [bridgeIpInput, setBridgeIpInput] = useState('');
   const [pairError, setPairError] = useState('');
@@ -76,7 +77,7 @@ export const HueSettingsPanel: React.FC<HueSettingsPanelProps> = ({
     setLoadingLights(true);
     try {
       const data = await api.hue.getLights();
-      if (data && typeof data === 'object' && !Array.isArray(data)) {
+      if (data && typeof data === 'object' && !Array.isArray(data) && !('error' in data)) {
         const list: HueLight[] = Object.entries(data as Record<string, unknown>).map(([id, light]) => {
           const l = light as { name?: string; state?: { on?: boolean; reachable?: boolean } };
           return {
@@ -87,8 +88,13 @@ export const HueSettingsPanel: React.FC<HueSettingsPanelProps> = ({
           };
         });
         setLights(list);
+        setLastCheck({ at: new Date(), connected: true });
+      } else {
+        setLastCheck({ at: new Date(), connected: false });
       }
-    } catch {} finally {
+    } catch {
+      setLastCheck({ at: new Date(), connected: false });
+    } finally {
       setLoadingLights(false);
     }
   }, []);
@@ -246,12 +252,12 @@ export const HueSettingsPanel: React.FC<HueSettingsPanelProps> = ({
           </div>
         </div>
         {/* Master toggle */}
-        <div
+        <button type="button" role="switch" aria-checked={enabled} aria-label="Philips Hue lighting effects"
           onClick={() => onToggleEnabled(!enabled)}
           className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer ${enabled ? 'bg-amber-500' : 'bg-surface-container-highest border border-outline/30'}`}
         >
           <div className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-transform shadow ${enabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
-        </div>
+        </button>
       </div>
 
       {/* Bridge setup — only shown when integration is enabled */}
@@ -262,13 +268,20 @@ export const HueSettingsPanel: React.FC<HueSettingsPanelProps> = ({
             <Wifi className="w-4 h-4 text-primary" />
             Bridge Connection
           </h3>
-          {isPaired && (
-            <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Connected
-            </span>
-          )}
+          <span role="status" className={cn('text-xs font-semibold', lastCheck?.connected ? 'text-emerald-300' : 'text-on-surface-variant')}>
+            {loadingLights ? 'Checking…' : !isPaired ? 'Needs pairing' : lastCheck?.connected ? 'Connected'
+              : lastCheck ? 'Bridge unavailable' : 'Paired · test required'}
+          </span>
         </div>
+        {isPaired && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {lastCheck && <p className="text-xs text-on-surface-variant">Last checked {lastCheck.at.toLocaleTimeString()}</p>}
+            <button type="button" onClick={loadLights} disabled={loadingLights}
+              className="min-h-11 rounded-lg bg-primary/10 px-3 text-sm font-semibold text-primary disabled:opacity-50">
+              Test connection
+            </button>
+          </div>
+        )}
 
         <div className="flex gap-2">
           <input

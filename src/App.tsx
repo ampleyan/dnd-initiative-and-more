@@ -1,8 +1,8 @@
 import React from 'react';
-import { Menu, ChevronRight, UserPlus, Users, Settings, Keyboard, Undo2, Redo2 } from 'lucide-react';
+import { Menu, ChevronLeft, ChevronRight, UserPlus, Users, Settings, Keyboard, Undo2, Redo2, CloudOff, HeartCrack } from 'lucide-react';
 import { Routes, Route, Navigate, NavLink } from 'react-router-dom';
 import { CONDITIONS } from './constants';
-import { cn, uuid } from './lib/utils';
+import { cn } from './lib/utils';
 import { useAuth } from './hooks/useAuth';
 import { LoginScreen } from './components/LoginScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -31,7 +31,7 @@ import { getDisplayNames } from './lib/combatantUtils';
 import { getCombatTurnShortcut, isInteractiveShortcutTarget } from './lib/combatShortcuts';
 import { useHueEffects } from './hooks/useHueEffects';
 import { HueEffectName, HueEffectTargets } from './lib/hueEffects';
-import { Combatant, Encounter, Player, EncounterNotes } from './types';
+import { Combatant, Encounter, Player, EncounterNotes, CampaignImportInput } from './types';
 import { api } from './api/client';
 import { SessionBoard } from './components/SessionBoard';
 import { FloatingMusicPlayer } from './components/FloatingMusicPlayer';
@@ -57,6 +57,7 @@ export default function App() {
   const { user, loading: authLoading, login, logout } = useAuth();
   const { preferences, loaded: preferencesLoaded, updatePreferences } = usePreferences(user);
   const [encounterSubtab, setEncounterSubtab] = React.useState<'saved' | 'recent'>('saved');
+  const [creatorCampaignId, setCreatorCampaignId] = React.useState<string>();
 
   const {
     activeTab, setActiveTab,
@@ -122,7 +123,7 @@ export default function App() {
     handleUpdateEncounter,
     handleDeleteMonster,
     handleDeleteAllMonsters,
-    players,
+    players, setPlayers,
     handleImportPlayer,
     handleCreatePlayer,
     handleUpdatePlayer,
@@ -137,6 +138,8 @@ export default function App() {
     addLogEntry,
     combatLog,
     pendingConChecks,
+    unsyncedCount,
+    retryUnsynced,
     triggerConCheck,
     clearConCheck,
     campaigns,
@@ -220,25 +223,23 @@ export default function App() {
       else if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && !e.shiftKey) { e.preventDefault(); handleUndo?.(); }
       else if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && e.shiftKey) { e.preventDefault(); handleRedo?.(); }
       else if (e.key === 'd' || e.key === 'D') {
-        if (!activeCombatant) return;
-        setQuickActionCombatantId(activeCombatant.id);
+        // The active creature usually deals the damage, so only preselect a target the DM picked.
+        setQuickActionCombatantId(selectedCombatantId && selectedCombatantId !== activeCombatant?.id ? selectedCombatantId : null);
         setQuickActionMode('damage');
         setIsQuickActionModalOpen(true);
       } else if (e.key === 'h' || e.key === 'H') {
-        if (!activeCombatant) return;
-        setQuickActionCombatantId(activeCombatant.id);
+        setQuickActionCombatantId(selectedCombatantId ?? activeCombatant?.id ?? null);
         setQuickActionMode('heal');
         setIsQuickActionModalOpen(true);
       } else if (e.key === 't' || e.key === 'T') {
-        if (!activeCombatant) return;
-        setQuickActionCombatantId(activeCombatant.id);
+        setQuickActionCombatantId(selectedCombatantId ?? activeCombatant?.id ?? null);
         setQuickActionMode('tempHp');
         setIsQuickActionModalOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isEncounterActive, isPlayerView, isEditModalOpen, isStatusModalOpen, isQuickActionModalOpen, isMonsterEditModalOpen, isSaveEncounterModalOpen, isEncounterCreatorOpen, isInitiativeModalOpen, isCommandPaletteOpen, actionModal, showSummary, handleNextTurn, handlePrevTurn, handleUndo, handleRedo, activeCombatant, setQuickActionCombatantId, setQuickActionMode, setIsQuickActionModalOpen]);
+  }, [isEncounterActive, isPlayerView, isEditModalOpen, isStatusModalOpen, isQuickActionModalOpen, isMonsterEditModalOpen, isSaveEncounterModalOpen, isEncounterCreatorOpen, isInitiativeModalOpen, isCommandPaletteOpen, actionModal, showSummary, handleNextTurn, handlePrevTurn, handleUndo, handleRedo, activeCombatant, selectedCombatantId, setQuickActionCombatantId, setQuickActionMode, setIsQuickActionModalOpen]);
 
   const [sounds, setSounds] = React.useState<import('./types').Sound[]>([]);
 
@@ -323,33 +324,20 @@ export default function App() {
     updatePreferences(current => ({ ...current, sound: { ...current.sound, muted: value } }));
   }, [setIsMuted, updatePreferences]);
 
+  const campaignPreferenceKey = user ? `lastCampaignId:${user.id}` : null;
   const handleSelectCampaign = React.useCallback((id: string) => {
+    if (campaignPreferenceKey) localStorage.setItem(campaignPreferenceKey, id);
     navigate(`/campaigns/${id}`);
-  }, [navigate]);
+  }, [campaignPreferenceKey, navigate]);
 
-  const handleImportAdventureAsCampaign = React.useCallback(async (
-    name: string,
-    description: string,
-    chapters: Array<{ name: string; encounters: import('./types').Encounter[] }>
-  ) => {
-    const campaign = await handleCreateCampaign(name, description);
-    if (!campaign) return;
-    for (const chapter of chapters) {
-      const session = await handleCreateSession(campaign.id, chapter.name, '', '');
-      if (!session) continue;
-      for (const encounter of chapter.encounters) {
-        const id = encounter.id || uuid();
-        await api.encounters.create({ id, name: encounter.name, currentRound: 1, isEncounterActive: false, backgroundImage: '', youtubeUrl: '', folder: '', sessionId: session.id });
-        if (encounter.combatants?.length) {
-          await Promise.all(encounter.combatants.map(c =>
-            api.combatants.create({ ...c, encounterId: id })
-          ));
-        }
-      }
-    }
-    setSavedEncounters(await api.encounters.list());
-    navigate(`/campaigns/${campaign.id}`);
-  }, [handleCreateCampaign, handleCreateSession, players, navigate, setSavedEncounters]);
+  const handleImportCampaign = async (input: CampaignImportInput) => {
+    const imported = await api.campaigns.import(input);
+    await fetchData();
+    handleSelectCampaign(imported.id);
+  };
+
+  const handleImportAdventureAsCampaign = (name: string, description: string, chapters: CampaignImportInput['chapters']) =>
+    handleImportCampaign({ name, description, chapters });
 
   const handleBackToCampaigns = React.useCallback(() => {
     navigate('/campaigns');
@@ -471,9 +459,25 @@ export default function App() {
   });
 
   if (authLoading) return <div className="min-h-screen bg-surface flex items-center justify-center"><div className="w-6 h-6 border-2 border-primary/40 border-t-primary rounded-full animate-spin" /></div>;
-  if (!user) return <LoginScreen onLogin={login} />;
+  if (!user) return <LoginScreen onLogin={async (username, password) => {
+    const error = await login(username, password);
+    if (!error && !window.location.pathname.startsWith('/player/')) navigate('/campaigns', { replace: true });
+    return error;
+  }} />;
+
+  const handleCampaignAssignment = async (kind: 'encounters' | 'players', ids: string[], campaignId: string | null) => {
+    await api.campaigns.assign(kind, ids, campaignId);
+    if (kind === 'encounters') setSavedEncounters(await api.encounters.list());
+    else setPlayers(await api.players.list());
+  };
 
   const mainContentProps = {
+    onCampaignAssignment: handleCampaignAssignment,
+    onNewCampaignEncounter: (campaignId: string) => {
+      handleNewEncounter(true);
+      setCreatorCampaignId(campaignId);
+      setIsEncounterCreatorOpen(true);
+    },
     optionalFeatures,
     onToggleFeature: (feature: keyof OptionalFeatures, enabled: boolean) => {
       updatePreferences(current => ({ ...current, optionalFeatures: { ...current.optionalFeatures, [feature]: enabled } }));
@@ -574,10 +578,18 @@ export default function App() {
     activeCampaignId,
     sessions,
     onSelectCampaign: handleSelectCampaign,
+    preferredCampaignId: campaignPreferenceKey ? localStorage.getItem(campaignPreferenceKey) : null,
     onBackToCampaigns: handleBackToCampaigns,
-    onCreateCampaign: async (name: string, desc: string, mapImage?: string) => { await handleCreateCampaign(name, desc, mapImage); },
+    onCreateCampaign: async (name: string, desc: string, mapImage?: string) => {
+      const campaign = await handleCreateCampaign(name, desc, mapImage);
+      if (!campaign) throw new Error('Could not create the campaign. Try again.');
+      handleSelectCampaign(campaign.id);
+    },
     onUpdateCampaign: handleUpdateCampaign,
-    onDeleteCampaign: handleDeleteCampaign,
+    onDeleteCampaign: async (id: string) => {
+      await handleDeleteCampaign(id);
+      setPlayers(current => current.map(player => player.campaignId === id ? { ...player, campaignId: null } : player));
+    },
     onCreateSession: async (name: string, date: string, notes: string) => { await handleCreateSession(activeCampaignId!, name, date, notes); },
     onDeleteSession: handleDeleteSession,
     onUpdateSession: handleUpdateSession,
@@ -587,6 +599,7 @@ export default function App() {
     onDeleteEncounters: handleDeleteEncounters,
     onUpdateEncounter: handleUpdateEncounter,
     onImportAdventureAsCampaign: handleImportAdventureAsCampaign,
+    onImportCampaign: handleImportCampaign,
     onUseSpellFromLibrary: (actor: Combatant, action: import('./types').MonsterAction) => openActionModal(action, actor),
     classFeatures, classFeaturesStatus, campaignsLoading,
     handleImportClassFeatures,
@@ -598,6 +611,7 @@ export default function App() {
     onDeleteSound: handleDeleteSound,
     onRefreshSounds: handleRefreshSounds,
     soundPlayingIds: activePlayingIds,
+    encounterSoundIds: activeSoundIds,
     soundLiveSettings: activeLiveSettings,
     getPlaybackInfo,
     onTogglePlay: handleTogglePlay,
@@ -715,50 +729,66 @@ export default function App() {
         )}
         {/* Combat Focus Header — shown only during active combat */}
         {isEncounterActive && !isPlayerView && (
-          <div className="sticky top-0 z-30 flex items-center justify-between gap-1 px-2 py-2 sm:gap-3 sm:px-4 bg-[#05070A]/95 backdrop-blur-sm border-b border-white/5 shrink-0">
+          <div className="sticky top-0 z-30 flex items-center justify-between gap-1 px-2 py-2 sm:gap-3 sm:px-4 bg-surface-container-lowest/95 backdrop-blur-sm border-b border-outline-variant shrink-0">
             {compactNavigation}
             <button
               onClick={() => navigate('/encounters')}
-              className="hidden p-2 rounded-lg text-outline hover:text-on-surface hover:bg-white/5 transition-colors shrink-0 lg:block"
-              title="Back to encounters"
+              className="hidden min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-on-surface-variant transition-colors hover:bg-white/5 hover:text-on-surface lg:grid"
+              title="Back to encounters (combat keeps running)"
+              aria-label="Back to encounters"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <button
-                onClick={() => navigate('/encounters')}
-                className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-500/15 border border-amber-500/25 rounded-lg shrink-0 hover:bg-amber-500/25 transition-colors"
-                title="Go to active encounter"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-                <span className="text-[10px] font-black text-amber-400 uppercase tracking-widest truncate max-w-[120px]">
-                  ⚔ {encounterName}
-                </span>
-                <span className="text-[9px] text-amber-300/70 shrink-0">· R{currentRound}</span>
-              </button>
+            <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
+              <div className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-3" aria-label={`Round ${currentRound}`}>
+                <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">Round</span>
+                <span className="font-headline text-lg font-black tabular-nums leading-none text-primary">{currentRound}</span>
+              </div>
               {sortedCombatants.length > 0 && (
-                <div className="hidden md:flex items-center gap-0.5 shrink-0 max-w-24 overflow-hidden">
-                  {sortedCombatants.map((c, i) => (
-                    <div
-                      key={c.id}
-                      title={c.name}
-                      className={cn(
-                        "rounded-full transition-all duration-300",
-                        i === currentTurnIndex
-                          ? "w-2.5 h-2.5 bg-primary shadow-[0_0_6px_rgba(173,198,255,0.8)]"
-                          : i < currentTurnIndex
-                          ? "w-1.5 h-1.5 bg-white/20"
-                          : "w-1.5 h-1.5 bg-white/10"
-                      )}
-                    />
-                  ))}
-                </div>
+                <span className="hidden shrink-0 text-xs font-semibold tabular-nums text-on-surface-variant xl:inline" title="Turn in this round">
+                  Turn {Math.min(currentTurnIndex + 1, sortedCombatants.length)} of {sortedCombatants.length}
+                </span>
               )}
-              <span className="text-sm font-headline font-bold text-on-surface truncate">
-                {activeCombatant?.name ?? encounterName}
+              <span className="hidden min-w-0 shrink-[3] truncate font-headline text-base font-bold text-on-surface xl:inline">
+                {activeCombatant ? (displayNames.get(activeCombatant.id) ?? activeCombatant.name) : encounterName}
               </span>
+              {(() => {
+                const dying = sortedCombatants.filter(c => c.type === 'player' && c.hp.current <= 0 && c.deathSaves && !c.deathSaves.stable && !c.tags.includes('dead'));
+                if (dying.length === 0) return null;
+                const first = dying[0];
+                return (
+                  <button
+                    type="button"
+                    onClick={() => document.querySelector(`[data-combatant-id="${CSS.escape(first.id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
+                    className="flex min-h-11 min-w-0 max-w-72 shrink items-center gap-1.5 rounded-xl border border-red-400/50 bg-red-400/15 px-3 text-xs font-bold text-red-200 hover:bg-red-400/25"
+                    title="Dying: tap to show the row"
+                  >
+                    <HeartCrack className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{dying.length === 1 ? <>{displayNames.get(first.id) ?? first.name}<span className="hidden xl:inline"> is dying</span></> : `${dying.length} dying`}</span>
+                    {dying.length === 1 && (
+                      <span className="flex shrink-0 items-center gap-1" role="img" aria-label={`${first.deathSaves!.successes} saved, ${first.deathSaves!.failures} failed`}>
+                        {[0, 1, 2].map(i => <span key={`s${i}`} className={cn('size-2 rounded-full border border-emerald-400', i < first.deathSaves!.successes && 'bg-emerald-400')} />)}
+                        <span className="w-1" />
+                        {[0, 1, 2].map(i => <span key={`f${i}`} className={cn('size-2 rounded-full border border-red-400', i < first.deathSaves!.failures && 'bg-red-400')} />)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
             </div>
             <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+              {unsyncedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { void retryUnsynced(); }}
+                  className="flex min-h-11 items-center gap-1.5 rounded-xl border border-error/40 bg-error/15 px-3 text-xs font-bold text-error transition-colors hover:bg-error/25"
+                  title="Some changes didn't reach the server. Tap to send them again."
+                >
+                  <CloudOff className="size-4 shrink-0" aria-hidden="true" />
+                  <span>{unsyncedCount} not saved</span>
+                  <span className="underline underline-offset-2">Retry</span>
+                </button>
+              )}
               <button
                 onClick={handleUndo}
                 disabled={!canUndo}
@@ -785,15 +815,16 @@ export default function App() {
               </button> */}
 
               {/* Keyboard shortcuts — hover to reveal */}
-              <div className="relative group hidden lg:block">
-                <button className="p-2 rounded-lg text-outline hover:text-on-surface hover:bg-white/5 transition-colors" title="Keyboard shortcuts">
+              {/* Keyboard legend: only where a keyboard is likely (fine pointer), opens on hover or focus */}
+              <div className="relative group hidden lg:pointer-fine:block">
+                <button className="grid min-h-11 min-w-11 place-items-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-white/5 transition-colors" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">
                   <Keyboard className="w-4 h-4" />
                 </button>
-                <div className="absolute top-full right-0 mt-1 bg-black/80 backdrop-blur-sm border border-white/20 rounded-xl px-3 py-2 space-y-1 shadow-lg z-50 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="absolute top-full right-0 mt-1 bg-surface-container-highest border border-outline-variant rounded-xl px-3 py-2 space-y-1 shadow-2xl z-50 pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                   {HOTKEYS.map(({ key, label }) => (
                     <div key={key} className="flex items-center gap-2">
-                      <kbd className="text-[10px] font-mono font-bold text-white/80 bg-white/15 border border-white/30 rounded px-1.5 py-0.5 leading-none min-w-[40px] text-center">{key}</kbd>
-                      <span className="text-[10px] text-white/70 font-medium whitespace-nowrap">{label}</span>
+                      <kbd className="text-xs font-mono font-bold text-on-surface bg-surface-container border border-outline-variant rounded px-1.5 py-0.5 leading-none min-w-[40px] text-center">{key}</kbd>
+                      <span className="text-xs text-on-surface-variant font-medium whitespace-nowrap">{label}</span>
                     </div>
                   ))}
                 </div>
@@ -812,17 +843,28 @@ export default function App() {
               </button>
               <button
                 onClick={() => setIsAddEnemyModalOpen(true)}
-                className="hidden sm:flex min-h-11 items-center gap-1.5 px-3 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-bold text-sm transition-colors border border-white/8"
+                className="hidden sm:flex min-h-11 min-w-11 items-center justify-center gap-1.5 px-3 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-bold text-sm transition-colors border border-white/8"
                 title="Add enemy to encounter"
+                aria-label="Add enemy to encounter"
               >
                 <UserPlus className="w-4 h-4" />
-                <span className="hidden sm:inline">Add</span>
+                <span className="hidden xl:inline">Add</span>
+              </button>
+              <button
+                onClick={handlePrevTurn}
+                aria-label="Previous turn"
+                title="Previous turn (Shift+Space)"
+                className="grid min-h-11 min-w-11 place-items-center rounded-xl text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
+              >
+                <ChevronLeft className="w-5 h-5" />
               </button>
               <button
                 onClick={handleNextTurn}
-                className="flex min-h-11 items-center gap-1 px-2 sm:gap-2 sm:px-4 bg-primary hover:bg-primary/80 text-on-primary rounded-xl font-bold text-sm transition-colors"
+                aria-label="Next turn"
+                title="Next turn (Space)"
+                className="flex min-h-12 items-center gap-1 px-3 sm:gap-2 sm:px-5 bg-primary hover:bg-primary/85 text-on-primary rounded-xl font-headline font-bold text-base transition-colors"
               >
-                Next <ChevronRight className="w-4 h-4" />
+                Next <ChevronRight className="w-5 h-5" />
               </button>
             </div>
           </div>
@@ -845,12 +887,12 @@ export default function App() {
         <div className="flex-1 flex overflow-hidden relative z-10">
           <div className={cn(
             "flex-1 overflow-y-auto custom-scrollbar",
-            isEncounterActive ? "p-2 lg:pb-8" : "p-3 md:p-6 xl:p-12",
+            isEncounterActive ? "p-2 pb-24" : "p-3 md:p-6 xl:p-12",
             !isPlayerView && "max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
           )}>
             <ErrorBoundary label="Main Content">
               <Routes>
-                <Route path="/" element={<Navigate to={localStorage.getItem('lastEncounterId') ? `/encounters/${localStorage.getItem('lastEncounterId')}` : '/encounters'} replace />} />
+                <Route path="/" element={<Navigate to="/campaigns" replace />} />
                 <Route path="/dashboard" element={<MainContent {...mainContentProps} activeTab="dashboard" />} />
                 <Route path="/encounters" element={<MainContent {...mainContentProps} activeTab="encounters" />} />
                 <Route path="/encounters/:id" element={<MainContent {...mainContentProps} activeTab="encounters" />} />
@@ -905,11 +947,12 @@ export default function App() {
         {/* Encounter Creator — renders inside main so sidebar stays visible */}
         <EncounterCreator
           isOpen={isEncounterCreatorOpen}
-          onClose={() => setIsEncounterCreatorOpen(false)}
+          onClose={() => { setIsEncounterCreatorOpen(false); setCreatorCampaignId(undefined); }}
           monsters={monsters}
           players={players}
           sounds={sounds}
           initialCombatants={combatants}
+          initialParty={creatorCampaignId ? players.filter(player => player.campaignId === creatorCampaignId) : undefined}
           initialName={encounterName}
           initialFolder={savedEncounters.find(e => e.id === currentEncounterId)?.folder ?? ''}
           initialBackgroundImage={savedEncounters.find(e => e.id === currentEncounterId)?.backgroundImage || activeBackground || ''}
@@ -919,29 +962,31 @@ export default function App() {
           initialAnimationLevel={savedEncounters.find(e => e.id === currentEncounterId)?.animationLevel ?? 'minimal'}
           initialSoundIds={savedEncounters.find(e => e.id === currentEncounterId)?.soundIds ?? []}
           initialHuePreset={savedEncounters.find(e => e.id === currentEncounterId)?.huePreset ?? ''}
-          existingFolders={savedEncounters.map(e => e.folder ?? '').filter(Boolean)}
+          existingFolders={savedEncounters.filter(e => !creatorCampaignId || e.campaignId === creatorCampaignId).map(e => e.folder ?? '').filter(Boolean)}
           onLaunch={async (updatedCombatants, name, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset) => {
-            const saved = await handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset);
+            const saved = await handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset, creatorCampaignId);
             if (!saved) return;
             setCombatants(updatedCombatants);
             setEncounterName(name);
             setIsEncounterCreatorOpen(false);
+            setCreatorCampaignId(undefined);
             setIsInitiativeModalOpen(true);
           }}
           onSave={async (updatedCombatants, name, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset) => {
-            const saved = await handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset);
+            const saved = await handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset, creatorCampaignId);
             if (!saved) return;
             setCombatants(updatedCombatants);
             setEncounterName(name);
             setIsEncounterCreatorOpen(false);
+            setCreatorCampaignId(undefined);
           }}
           onAutoSave={(updatedCombatants, name, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset) => {
-            handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset);
+            handleSaveEncounter(name, updatedCombatants, backgroundImage, youtubeUrl, folder, difficulty, backgroundOpacity, panelOpacity, soundIds, animationLevel, huePreset, creatorCampaignId);
           }}
         />
 
-        {/* Floating YouTube Player — draggable, position persisted */}
-        {optionalFeatures.ambientMusic && youtubeId && !isPlayerView && !isMusicClosed && <FloatingMusicPlayer youtubeId={youtubeId} isPaused={isMusicPaused} onTogglePause={() => setIsMusicPaused(paused => !paused)} onClose={() => { setIsMusicClosed(true); setIsMusicPaused(true); }} />}
+        {/* Ambient audio stays outside the encounter scroll area. */}
+        {optionalFeatures.ambientMusic && youtubeId && !isPlayerView && !isMusicClosed && <FloatingMusicPlayer docked={activeTab === 'encounters'} youtubeId={youtubeId} isPaused={isMusicPaused} onTogglePause={() => setIsMusicPaused(paused => !paused)} onClose={() => { setIsMusicClosed(true); setIsMusicPaused(true); }} />}
       </main>
       </>}
       afterMain={<>
@@ -950,7 +995,7 @@ export default function App() {
       {!isPlayerView && (
         <ErrorBoundary label="Right Sidebar">
           <RightSidebar
-            selectedCombatant={selectedCombatant || null}
+            selectedCombatant={selectedCombatant || (isEncounterActive ? activeCombatant : null) || null}
             selectedDisplayName={displayNames.get(selectedCombatant?.id ?? '') ?? selectedCombatant?.name}
             setSelectedCombatantId={setSelectedCombatantId}
             isEncounterActive={isEncounterActive}
@@ -959,6 +1004,7 @@ export default function App() {
             setIsEditModalOpen={setIsEditModalOpen}
             setIsStatusModalOpen={setIsStatusModalOpen}
             setQuickActionCombatantId={setQuickActionCombatantId}
+            setQuickActionMode={setQuickActionMode}
             setIsQuickActionModalOpen={setIsQuickActionModalOpen}
             currentEncounterId={currentEncounterId}
             activeTab={activeTab}
@@ -1001,11 +1047,12 @@ export default function App() {
         handleAddPlayerToEncounter={handleAddPlayerToEncounter}
         isQuickActionModalOpen={isQuickActionModalOpen}
         setIsQuickActionModalOpen={setIsQuickActionModalOpen}
-        quickActionCombatant={quickActionCombatant}
-        quickActionDisplayName={displayNames.get(quickActionCombatant?.id ?? '') ?? quickActionCombatant?.name}
         quickActionCombatantId={quickActionCombatantId}
         quickActionMode={quickActionMode}
         triggerConCheck={triggerConCheck}
+        displayNames={displayNames}
+        activeCombatantId={isEncounterActive ? activeCombatant?.id : undefined}
+        addLogEntry={addLogEntry}
         isSaveEncounterModalOpen={isSaveEncounterModalOpen}
         setIsSaveEncounterModalOpen={setIsSaveEncounterModalOpen}
         handleSaveEncounter={handleSaveEncounter}

@@ -19,9 +19,8 @@ const combatant = (id: string, name: string, hp: number, maxHp: number): Combata
 });
 
 describe('TurnCommandCenter', () => {
-  it('shows the derived turn state and invokes the existing turn handlers', () => {
-    const onPreviousTurn = vi.fn();
-    const onNextTurn = vi.fn();
+  it('shows the derived turn state and opens the HP pad', () => {
+    const onOpenHpPad = vi.fn();
     const active = { ...combatant('active', 'Aura Rose', 12, 20), tempHp: 5, conditions: ['blinded'] };
     const next = combatant('next', 'Artemis', 18, 18);
 
@@ -30,29 +29,53 @@ describe('TurnCommandCenter', () => {
         currentRound={3}
         activeCombatant={active}
         nextCombatant={next}
-        onPreviousTurn={onPreviousTurn}
-        onNextTurn={onNextTurn}
+        onOpenHpPad={onOpenHpPad}
       />,
     );
 
-    expect(screen.getByText('Round 3')).toBeInTheDocument();
+    expect(screen.getByText(/Round 3/)).toBeInTheDocument();
     expect(screen.getByText('Aura Rose')).toBeInTheDocument();
-    expect(screen.getByText('12 / 20 HP')).toBeInTheDocument();
+    expect(screen.getByText('/ 20 HP')).toBeInTheDocument();
     expect(screen.getByText('+5 temp HP')).toBeInTheDocument();
     expect(screen.getByText('Blinded')).toBeInTheDocument();
     expect(screen.getByText('Artemis')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Previous turn' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next turn' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Damage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
 
-    expect(onPreviousTurn).toHaveBeenCalledOnce();
-    expect(onNextTurn).toHaveBeenCalledOnce();
+    expect(onOpenHpPad).toHaveBeenNthCalledWith(1, 'damage');
+    expect(onOpenHpPad).toHaveBeenNthCalledWith(2, 'heal');
+  });
+
+  it('uses display names and cleans 5etools markup in action labels', () => {
+    const active = { ...combatant('active', 'Envy', 12, 20), actions: [{ name: 'Petrifying Breath {@recharge 5}', description: '' }] };
+    const next = combatant('next', 'Envy', 18, 18);
+    render(
+      <TurnCommandCenter
+        currentRound={1}
+        activeCombatant={active}
+        nextCombatant={next}
+        displayNames={new Map([['active', 'Envy #1'], ['next', 'Envy #2']])}
+      />,
+    );
+    expect(screen.getByText('Envy #1')).toBeInTheDocument();
+    expect(screen.getByText('Envy #2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Petrifying Breath (Recharge 5–6)' })).toBeInTheDocument();
+  });
+
+  it('shows death-save controls when the active player is dying', () => {
+    const onUpdateCombatant = vi.fn();
+    const dying: Combatant = { ...combatant('pc', 'Happy', 0, 33), type: 'player', deathSaves: { successes: 1, failures: 2, stable: false } };
+    render(<TurnCommandCenter currentRound={2} activeCombatant={dying} onUpdateCombatant={onUpdateCombatant} />);
+    expect(screen.getByText(/Happy is dying/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Pass' }));
+    expect(onUpdateCombatant).toHaveBeenCalledWith(expect.objectContaining({ deathSaves: { successes: 2, failures: 2, stable: false } }));
   });
 
   it('launches an active combatant action through the supplied action flow', () => {
     const onUseAction = vi.fn();
     const active = { ...combatant('active', 'Aura Rose', 12, 20), actions: [{ name: 'Bite', description: 'Attack' }] };
-    render(<TurnCommandCenter currentRound={1} activeCombatant={active} onPreviousTurn={vi.fn()} onNextTurn={vi.fn()} onUseAction={onUseAction} />);
+    render(<TurnCommandCenter currentRound={1} activeCombatant={active} onUseAction={onUseAction} />);
     fireEvent.click(screen.getByRole('button', { name: 'Bite' }));
     expect(onUseAction).toHaveBeenCalledWith(active, active.actions[0]);
   });
