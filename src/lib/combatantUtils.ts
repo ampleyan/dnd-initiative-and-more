@@ -65,6 +65,81 @@ export function applyHeal(c: Combatant, amount: number): Combatant {
   return updated;
 }
 
+export type HpChangeMode = 'damage' | 'heal' | 'temp' | 'set';
+
+export interface HpChangeResult {
+  updated: Combatant;
+  /** HP lost after temp HP absorption (damage and set modes). */
+  actualDamage: number;
+  /** Present only when the target is concentrating and lost real HP. */
+  concentrationDc?: number;
+  /** A downed, unstable player took damage: one automatic death-save failure. */
+  deathSaveFailed: boolean;
+  /** Pass to onUpdate so combat tracking records the loss as damage. */
+  isDamage: boolean;
+  changed: boolean;
+}
+
+/**
+ * The single entry point for every HP edit in the tracker (row, pad, keyboard).
+ * Damage consumes temp HP, honours resistances, adds death-save failures, and
+ * only asks for a concentration check when the target is concentrating.
+ */
+export function applyHpChange(c: Combatant, mode: HpChangeMode, amount: number, damageType?: string): HpChangeResult {
+  const value = Math.max(0, Math.floor(amount));
+  const unchanged: HpChangeResult = { updated: c, actualDamage: 0, deathSaveFailed: false, isDamage: false, changed: false };
+
+  if (mode === 'damage') {
+    if (value === 0) return unchanged;
+    const wasDownUnstable = c.type === 'player' && c.hp.current === 0 && !!c.deathSaves && !c.deathSaves.stable;
+    const { updated, actualDamage } = applyDamage(c, value, damageType);
+    return {
+      updated,
+      actualDamage,
+      concentrationDc: c.concentratingOn && actualDamage > 0 ? Math.max(10, Math.floor(actualDamage / 2)) : undefined,
+      deathSaveFailed: wasDownUnstable,
+      isDamage: true,
+      changed: true,
+    };
+  }
+
+  if (mode === 'heal') {
+    if (value === 0) return unchanged;
+    return { ...unchanged, updated: applyHeal(c, value), changed: true };
+  }
+
+  if (mode === 'temp') {
+    const nextTemp = Math.max(c.tempHp ?? 0, value);
+    if (nextTemp === (c.tempHp ?? 0)) return unchanged;
+    return { ...unchanged, updated: { ...c, tempHp: nextTemp }, changed: true };
+  }
+
+  const target = Math.min(c.hp.max, value);
+  if (target === c.hp.current) return unchanged;
+  if (target > c.hp.current) {
+    return { ...unchanged, updated: applyHeal(c, target - c.hp.current), changed: true };
+  }
+  let updated: Combatant = { ...c, hp: { ...c.hp, current: target } };
+  if (target === 0 && c.type === 'player' && !c.deathSaves) {
+    updated = { ...updated, deathSaves: { successes: 0, failures: 0, stable: false } };
+  }
+  return { ...unchanged, updated, actualDamage: c.hp.current - target, isDamage: true, changed: true };
+}
+
+/** Monsters and NPCs at 0 HP are out of the fight; downed players are dying, not defeated. */
+export function isDefeated(c: Combatant): boolean {
+  return c.type !== 'player' && c.hp.current <= 0;
+}
+
+export type HpTone = 'healthy' | 'wounded' | 'critical' | 'down';
+
+/** One HP scale for every bar, readout and ring: >66% healthy, >33% wounded, >0 critical. */
+export function hpTone(c: Pick<Combatant, 'hp'>): HpTone {
+  if (c.hp.current <= 0) return 'down';
+  const pct = c.hp.max > 0 ? c.hp.current / c.hp.max : 0;
+  return pct > 0.66 ? 'healthy' : pct > 0.33 ? 'wounded' : 'critical';
+}
+
 export function getSpellSaveDc(combatant: Combatant): number | null {
   const allText = [...(combatant.abilities ?? []), ...(combatant.actions ?? []), ...(combatant.spells ?? [])]
     .map(a => a.description).join(' ');

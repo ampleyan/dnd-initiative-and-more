@@ -1128,16 +1128,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         )}
       </div>
 
-      {isEncounterActive && (
-      <div className="p-3 bg-surface-container border-t border-outline-variant/15 shrink-0">
-        <button
-          onClick={handleNextTurn}
-          className="w-full bg-primary text-on-primary py-2.5 rounded-lg font-headline font-bold text-sm tracking-tight shadow-lg shadow-primary/10 active:scale-95 transition-all"
-        >
-          Next Turn
-        </button>
-      </div>
-      )}
       {showJournalPicker && (
         <FoundryJournalPicker
           onImport={text => {

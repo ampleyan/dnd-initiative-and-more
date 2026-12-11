@@ -44,6 +44,8 @@ export function clean5eTags(text: string): string {
     .replace(/\{@skill\s+([^|]+)\|?[^}]*\}/gi, '$1')
     .replace(/\{@sense\s+([^|]+)\|?[^}]*\}/gi, '$1')
     .replace(/\{@note\s+([^}]+)\}/gi, '$1')
+    .replace(/\{@recharge\s+(\d)\}/gi, (_m, n) => (n === '6' ? '(Recharge 6)' : `(Recharge ${n}–6)`))
+    .replace(/\{@recharge\}/gi, '(Recharge 6)')
     // Generic fallback for any other {@tag content}
     .replace(/\{@\w+\s+([^}|]+)(?:\|[^}]*)?\}/gi, '$1')
     .replace(/\s+/g, ' ')

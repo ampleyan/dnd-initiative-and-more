@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MainContent } from '../components/MainContent';
 import { AddEnemyModal } from '../components/AddEnemyModal';
@@ -120,21 +120,22 @@ describe('current round notes', () => {
 });
 
 describe('turn command center', () => {
-  it('uses the existing turn handlers for the active encounter', () => {
-    const handlePrevTurn = vi.fn();
-    const handleNextTurn = vi.fn();
-    render(<MainContent {...contentProps({ currentTurnIndex: 0, handlePrevTurn, handleNextTurn })} />);
+  it('shows the active turn and opens the HP pad for damage with no preselected target', () => {
+    const setQuickActionMode = vi.fn();
+    const setQuickActionCombatantId = vi.fn();
+    const setIsQuickActionModalOpen = vi.fn();
+    render(<MainContent {...contentProps({ currentTurnIndex: 0, setQuickActionMode, setQuickActionCombatantId, setIsQuickActionModalOpen })} />);
 
     const commandCenter = screen.getByRole('region', { name: 'Turn command center' });
     expect(commandCenter).toHaveTextContent('Round 2');
     expect(commandCenter).toHaveTextContent('one');
     expect(commandCenter).toHaveTextContent('two');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Previous turn' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next turn' }));
+    fireEvent.click(within(commandCenter).getByRole('button', { name: 'Damage' }));
 
-    expect(handlePrevTurn).toHaveBeenCalledOnce();
-    expect(handleNextTurn).toHaveBeenCalledOnce();
+    expect(setQuickActionMode).toHaveBeenCalledWith('damage');
+    expect(setQuickActionCombatantId).toHaveBeenCalledWith(null);
+    expect(setIsQuickActionModalOpen).toHaveBeenCalledWith(true);
   });
 });
 

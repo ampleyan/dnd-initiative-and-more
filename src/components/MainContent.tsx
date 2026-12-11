@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence, Reorder, useDragControls } from 'motion/react';
 import type { DragControls } from 'motion/react';
-import { Users, Save, Square, Monitor, ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, Play, Edit2, Heart, UserPlus, Swords, Sparkles, AlertTriangle, Plus, Trash2, Music, Undo2, Redo2, MoreHorizontal, Coffee, CloudRain } from 'lucide-react';
+import { Users, Save, Square, Monitor, ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, Play, Edit2, Heart, UserPlus, Swords, Sparkles, AlertTriangle, Plus, Trash2, Music, Undo2, Redo2, MoreHorizontal, Coffee, CloudRain, SlidersHorizontal } from 'lucide-react';
 import { TurnCommandCenter } from './TurnCommandCenter';
 import { CombatantRow } from './CombatantRow';
 import { ParticipantControls } from './ParticipantControls';
@@ -191,7 +191,7 @@ interface MainContentProps {
   setEditingCombatantId: (id: string) => void;
   setIsEditModalOpen: (open: boolean) => void;
   setIsStatusModalOpen: (open: boolean) => void;
-  setQuickActionCombatantId: (id: string) => void;
+  setQuickActionCombatantId: (id: string | null) => void;
   setIsQuickActionModalOpen: (open: boolean) => void;
   setQuickActionMode: (mode: 'damage' | 'heal' | 'tempHp') => void;
   handleAddMonsterToEncounter: (monster: MonsterTemplate) => void;
@@ -582,6 +582,16 @@ export const MainContent: React.FC<MainContentProps> = ({
     return { mainSorted, companionMap, allSorted, mainIds: mainSorted.map(c => c.id) };
   }, [combatants]);
 
+  // Keep the acting creature on screen: each turn change brings its row into view.
+  const activeTurnId = isEncounterActive ? combatLayout.allSorted[currentTurnIndex]?.id : undefined;
+  React.useEffect(() => {
+    if (!activeTurnId || isPlayerView) return;
+    const row = document.querySelector<HTMLElement>(`[data-combatant-id="${CSS.escape(activeTurnId)}"]`);
+    if (!row) return;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    row.scrollIntoView?.({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+  }, [activeTurnId, isPlayerView]);
+
   return (
     <>
     <AnimatePresence mode="wait">
@@ -612,6 +622,7 @@ export const MainContent: React.FC<MainContentProps> = ({
               encounterId={currentEncounterId}
               value={encounterNotes.general}
               onChange={value => onUpdateNotes({ ...encounterNotes, general: value })}
+              combatActive={isEncounterActive}
             />
           )}
           {activeTab === 'encounters' && !currentEncounterId && (
@@ -638,30 +649,34 @@ export const MainContent: React.FC<MainContentProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between mb-3 gap-2 sm:gap-4 flex-wrap">
                 <div className="flex items-center gap-3">
-                  <button
-                    onClick={() => { setActiveTab('encounters'); handleNewEncounter(); }}
-                    title="New Encounter"
-                    className="p-2 bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-lg transition-colors"
-                  >
-                    <Plus className="w-5 h-5" />
-                  </button>
+                  {!isEncounterActive && (
+                    <button
+                      onClick={() => { setActiveTab('encounters'); handleNewEncounter(); }}
+                      title="New Encounter"
+                      aria-label="New encounter"
+                      className="grid min-h-11 min-w-11 place-items-center bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-xl transition-colors"
+                    >
+                      <Plus className="w-5 h-5" />
+                    </button>
+                  )}
                   <button
                     onClick={() => setActiveTab('encounters')}
                     title="Back to Encounters"
-                    className="p-2 bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-lg transition-colors"
+                    aria-label="Back to encounters"
+                    className="grid min-h-11 min-w-11 place-items-center bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-xl transition-colors"
                   >
                     <ArrowLeft className="w-5 h-5" />
                   </button>
-                  <h2 className="text-xl sm:text-3xl font-headline font-bold text-on-surface">{encounterName}</h2>
+                  <h2 className={cn('font-headline font-bold text-on-surface', isEncounterActive ? 'text-xl' : 'text-xl sm:text-3xl')}>{encounterName}</h2>
                   <button
                     onClick={() => window.open(`${window.location.origin}/player/${currentEncounterId}`, '_blank', 'noopener')}
                     aria-label="Open player view"
                     title="Open player view"
-                    className="p-2 bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-lg transition-colors"
+                    className="grid min-h-11 min-w-11 place-items-center bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-xl transition-colors"
                   >
                     <ExternalLink className="w-5 h-5" />
                   </button>
-                  <p className="text-outline text-sm">Round {currentRound}</p>
+                  {!isEncounterActive && <p className="text-on-surface-variant text-sm">Round {currentRound}</p>}
                 </div>
                 <div className="flex gap-2 flex-wrap items-center">
                   {!isEncounterActive && (
@@ -679,7 +694,8 @@ export const MainContent: React.FC<MainContentProps> = ({
                     <button
                       onClick={() => setShowToolbarOverflow(v => !v)}
                       title="More actions"
-                      className={`px-2.5 py-2 rounded-lg font-bold text-sm transition-colors flex items-center gap-1 ${
+                      aria-label="More encounter actions"
+                      className={`grid min-h-11 min-w-11 place-items-center rounded-xl font-bold text-sm transition-colors ${
                         showToolbarOverflow
                           ? 'bg-surface-container-highest text-on-surface'
                           : 'bg-surface-container-high hover:bg-surface-container-highest text-outline hover:text-on-surface'
@@ -780,7 +796,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                   {isEncounterActive && (
                     <button
                       onClick={() => setIsEndConfirmOpen(true)}
-                      className="px-3 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg font-bold text-sm transition-all active:scale-95 flex items-center gap-1.5 shadow-lg shadow-red-900/30"
+                      className="min-h-11 px-3 bg-red-600 hover:bg-red-500 text-white rounded-xl font-bold text-sm transition-colors flex items-center gap-1.5"
                     >
                       <Square className="w-4 h-4 fill-current" />
                       End
@@ -790,6 +806,9 @@ export const MainContent: React.FC<MainContentProps> = ({
               </div>
 
               {combatants.some(c => c.type === 'monster') && (
+                new Set(combatants.filter(c => c.type === 'monster').map(c => c.waveId ?? 'default')).size > 1
+                || combatants.some(c => c.type === 'monster' && c.hidden)
+              ) && (
                 <div className="flex items-center gap-3 flex-wrap rounded-lg border border-amber-400/20 bg-amber-400/5 px-3 py-2">
                   <span className="text-[10px] font-black uppercase tracking-widest text-amber-300">NPC waves</span>
                   {(() => {
@@ -810,7 +829,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                       const isAvailable = hiddenCount > 0 && waveData?.available === true;
                       return (
                         <div key={waveId} className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs text-on-surface">{waveId} <span className="text-outline">· {status}</span></span>
+                          <span className="text-xs text-on-surface">{waveId === 'default' ? 'Unassigned monsters' : waveId} <span className="text-on-surface-variant">· {status}</span></span>
                           {isAvailable && (
                             <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider">● Available</span>
                           )}
@@ -872,9 +891,15 @@ export const MainContent: React.FC<MainContentProps> = ({
                     activeCombatant={active}
                     nextCombatant={[...combatLayout.allSorted.slice(currentTurnIndex + 1), ...combatLayout.allSorted.slice(0, currentTurnIndex)]
                       .find(combatant => combatant.type === 'player' || combatant.hp.current > 0)}
-                    onPreviousTurn={handlePrevTurn}
-                    onNextTurn={handleNextTurn}
+                    displayNames={displayNames}
                     onUseAction={onUseSpellFromLibrary}
+                    onOpenHpPad={(mode) => {
+                      setQuickActionMode(mode);
+                      setQuickActionCombatantId(mode === 'heal' ? active.id : (selectedCombatantId && selectedCombatantId !== active.id ? selectedCombatantId : null));
+                      setIsQuickActionModalOpen(true);
+                    }}
+                    onUpdateCombatant={handleUpdateCombatant}
+                    addLogEntry={addLogEntry}
                     sortedCombatants={combatLayout.allSorted}
                     currentTurnIndex={currentTurnIndex}
                     lairActionsEnabled={currentEncounter?.lairActionsEnabled}
@@ -885,46 +910,17 @@ export const MainContent: React.FC<MainContentProps> = ({
 
               <div className="space-y-2">
                 <div className="flex items-center justify-end gap-2 sm:gap-4 flex-wrap">
-                  <ParticipantControls key={`participants-${currentEncounterId ?? 'unsaved'}`} players={players} combatants={combatants} onAddPlayer={handleAddPlayerToEncounter} onAddMonsters={() => setIsAddMonsterOpen(true)} />
-                  {currentEncounterId && <HueEncounterControl
+                  {!isEncounterActive && <ParticipantControls key={`participants-${currentEncounterId ?? 'unsaved'}`} players={players} combatants={combatants} onAddPlayer={handleAddPlayerToEncounter} onAddMonsters={() => setIsAddMonsterOpen(true)} />}
+                  {(() => {
+                    const hueControl = (currentEncounterId && <HueEncounterControl
                     key={currentEncounterId}
                     enabled={hueEnabled ?? false}
                     preset={currentEncounter?.huePreset}
                     onPresetChange={currentEncounterId && onUpdateEncounter
                       ? preset => onUpdateEncounter(currentEncounterId, { huePreset: preset })
                       : undefined}
-                  />}
-                  {currentEncounterId && onUpdateEncounter && currentEncounter && <details className="relative">
-                    <summary className="cursor-pointer rounded-lg border border-outline/25 px-3 py-2 text-xs font-bold text-outline hover:text-on-surface">Scene start</summary>
-                    <div className="absolute right-0 z-30 mt-1 w-60 space-y-2 rounded-xl border border-outline/20 bg-surface-container-highest p-3 shadow-xl">
-                      <p className="text-[10px] font-black uppercase text-outline/60 tracking-wider">Auto-apply on combat start</p>
-                      {([
-                        ['applyBackground', 'Background image', !!currentEncounter.backgroundImage],
-                        ['applyMusic', 'Music URL', !!currentEncounter.musicUrl],
-                        ['applyHuePreset', 'Hue preset', !!currentEncounter.huePreset],
-                        ['applyPlayerView', 'Player view settings', !!currentEncounter.playerViewSettings],
-                        ['applyWeather', 'Weather', !!currentEncounter.weather && currentEncounter.weather !== 'none'],
-                      ] as [keyof SceneStartConfig, string, boolean][]).map(([key, label, hasValue]) => {
-                        const config = normalizeSceneStartConfig(currentEncounter.sceneStart);
-                        return (
-                          <label key={key} className={cn('flex items-center gap-2 text-xs cursor-pointer', !hasValue && 'opacity-40 cursor-not-allowed')}>
-                            <input
-                              type="checkbox"
-                              disabled={!hasValue}
-                              checked={config[key]}
-                              onChange={e => {
-                                const next: SceneStartConfig = { ...normalizeSceneStartConfig(currentEncounter.sceneStart), [key]: e.target.checked };
-                                onUpdateEncounter(currentEncounterId!, { sceneStart: next });
-                              }}
-                            />
-                            <span className={hasValue ? 'text-on-surface' : 'text-outline'}>{label}</span>
-                            {!hasValue && <span className="text-[9px] text-outline/50 ml-auto">not set</span>}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </details>}
-                  {currentEncounterId && onUpdateEncounter && currentEncounter && <label className="flex items-center gap-2 rounded-lg border border-outline/25 px-3 py-2 text-xs font-bold text-outline hover:text-on-surface">
+                  />);
+                    const weatherControl = (currentEncounterId && onUpdateEncounter && currentEncounter && <label className="flex items-center gap-2 rounded-lg border border-outline/25 px-3 py-2 text-xs font-bold text-outline hover:text-on-surface">
                     <CloudRain className="h-3.5 w-3.5" />
                     <span className="hidden sm:inline">Weather</span>
                     <select
@@ -943,8 +939,8 @@ export const MainContent: React.FC<MainContentProps> = ({
                       <option value="leaves">Leaves</option>
                       <option value="sand">Sand</option>
                     </select>
-                  </label>}
-                  {currentEncounterId && onUpdateEncounter && <details className="relative">
+                  </label>);
+                    const playerViewControl = (currentEncounterId && onUpdateEncounter && <details className="relative">
                     <summary className="cursor-pointer rounded-lg border border-outline/25 px-3 py-2 text-xs font-bold text-outline hover:text-on-surface">Player view</summary>
                     <div className="absolute right-0 z-30 mt-1 w-72 space-y-2 rounded-xl border border-outline/20 bg-surface-container-highest p-3 shadow-xl">
                       {/* Preset buttons */}
@@ -999,8 +995,61 @@ export const MainContent: React.FC<MainContentProps> = ({
                         </button>
                       </div>
                     </div>
-                  </details>}
-                  {isEncounterActive && (handleUndo || handleRedo) && (
+                  </details>);
+                    const showNumberControl = (
+                      <label className="flex min-h-11 cursor-pointer select-none items-center gap-2 text-sm font-semibold text-on-surface-variant hover:text-on-surface">
+                        <input type="checkbox" checked={showOrderInName} onChange={e => toggleOrderInName(e.target.checked)} className="size-4 accent-[var(--color-primary)]" />
+                        Show turn number in names
+                      </label>
+                    );
+                    const rowButtonControls = (
+                      <fieldset className="space-y-0.5">
+                        <legend className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">Buttons on each row</legend>
+                        {([
+                          { id: 'conditions', title: 'Conditions' },
+                          { id: 'damage', title: 'Damage' },
+                          { id: 'heal', title: 'Heal' },
+                        ] as { id: InlineAction; title: string }[]).map(({ id, title }) => (
+                          <label key={id} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-on-surface">
+                            <input type="checkbox" checked={visibleInlineActions.has(id)} onChange={() => toggleInlineAction(id)} className="size-4 accent-[var(--color-primary)]" />
+                            {title}
+                          </label>
+                        ))}
+                      </fieldset>
+                    );
+                    return (
+                      <>
+                        {!isEncounterActive && <>{hueControl}{currentEncounterId && onUpdateEncounter && currentEncounter && <details className="relative">
+                    <summary className="cursor-pointer rounded-lg border border-outline/25 px-3 py-2 text-xs font-bold text-outline hover:text-on-surface">Scene start</summary>
+                    <div className="absolute right-0 z-30 mt-1 w-60 space-y-2 rounded-xl border border-outline/20 bg-surface-container-highest p-3 shadow-xl">
+                      <p className="text-[10px] font-black uppercase text-outline/60 tracking-wider">Auto-apply on combat start</p>
+                      {([
+                        ['applyBackground', 'Background image', !!currentEncounter.backgroundImage],
+                        ['applyMusic', 'Music URL', !!currentEncounter.musicUrl],
+                        ['applyHuePreset', 'Hue preset', !!currentEncounter.huePreset],
+                        ['applyPlayerView', 'Player view settings', !!currentEncounter.playerViewSettings],
+                        ['applyWeather', 'Weather', !!currentEncounter.weather && currentEncounter.weather !== 'none'],
+                      ] as [keyof SceneStartConfig, string, boolean][]).map(([key, label, hasValue]) => {
+                        const config = normalizeSceneStartConfig(currentEncounter.sceneStart);
+                        return (
+                          <label key={key} className={cn('flex items-center gap-2 text-xs cursor-pointer', !hasValue && 'opacity-40 cursor-not-allowed')}>
+                            <input
+                              type="checkbox"
+                              disabled={!hasValue}
+                              checked={config[key]}
+                              onChange={e => {
+                                const next: SceneStartConfig = { ...normalizeSceneStartConfig(currentEncounter.sceneStart), [key]: e.target.checked };
+                                onUpdateEncounter(currentEncounterId!, { sceneStart: next });
+                              }}
+                            />
+                            <span className={hasValue ? 'text-on-surface' : 'text-outline'}>{label}</span>
+                            {!hasValue && <span className="text-[9px] text-outline/50 ml-auto">not set</span>}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </details>}{weatherControl}{playerViewControl}</>}
+                        <div className="sm:hidden">{isEncounterActive && (handleUndo || handleRedo) && (
                     <div className="flex items-center gap-1">
                       <button
                         onClick={handleUndo}
@@ -1019,20 +1068,21 @@ export const MainContent: React.FC<MainContentProps> = ({
                         <Redo2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  )}
-                  <button
+                  )}</div>
+                        <button
                     onClick={() => {
                       const next = !multiSelectMode;
                       setMultiSelectMode(next);
                       if (!next) setSelectedCombatantIds(new Set());
                     }}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest border transition-colors ${
+                    aria-pressed={multiSelectMode}
+                    className={`flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-colors ${
                       multiSelectMode
-                        ? 'bg-primary/20 border-primary/40 text-primary'
-                        : 'border-outline/20 text-outline hover:text-on-surface'
+                        ? 'bg-primary/15 border-primary/50 text-primary'
+                        : 'border-outline-variant text-on-surface-variant hover:text-on-surface'
                     }`}
                   >
-                    {multiSelectMode ? 'Cancel selection' : 'Multiselect'}
+                    {multiSelectMode ? 'Cancel selection' : 'Select several'}
                   </button>
                   {multiSelectMode && handleDeleteCombatant && <button
                     disabled={!combatants.some(c => selectedCombatantIds.has(c.id))}
@@ -1044,36 +1094,20 @@ export const MainContent: React.FC<MainContentProps> = ({
                     }}
                     className="flex items-center gap-1.5 rounded-lg border border-red-400/30 px-3 py-2 text-xs font-bold text-red-400 hover:bg-red-400/10 disabled:opacity-40"
                   ><Trash2 className="h-4 w-4" /> Remove selected ({combatants.filter(c => selectedCombatantIds.has(c.id)).length})</button>}
-                  <label className="hidden sm:flex items-center gap-2 cursor-pointer select-none group">
-                    <span className="text-[10px] uppercase font-bold text-outline group-hover:text-on-surface transition-colors tracking-widest">Show # in name</span>
-                    <div
-                      onClick={() => toggleOrderInName(!showOrderInName)}
-                      className={`relative w-8 h-4 rounded-full transition-colors cursor-pointer ${showOrderInName ? 'bg-primary' : 'bg-surface-container-highest border border-outline/30'}`}
-                    >
-                      <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-transform ${showOrderInName ? 'translate-x-4' : 'translate-x-0.5'}`} />
-                    </div>
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <span className="hidden sm:inline text-[10px] uppercase font-bold text-outline tracking-widest mr-1">Actions</span>
-                    {([
-                      { id: 'companion', icon: <UserPlus className="w-3.5 h-3.5" />, title: 'Companion' },
-                      { id: 'moveUp',    icon: <ChevronLeft className="w-3.5 h-3.5 rotate-90" />, title: 'Move Up' },
-                      { id: 'moveDown',  icon: <ChevronRight className="w-3.5 h-3.5 rotate-90" />, title: 'Move Down' },
-                      { id: 'edit',       icon: <Edit2 className="w-3.5 h-3.5" />, title: 'Edit' },
-                      { id: 'conditions', icon: <Sparkles className="w-3.5 h-3.5" />, title: 'Conditions' },
-                      { id: 'damage',     icon: <Swords className="w-3.5 h-3.5" />, title: 'Damage' },
-                      { id: 'heal',       icon: <Heart className="w-3.5 h-3.5" />, title: 'Heal' },
-                    ] as { id: InlineAction; icon: React.ReactNode; title: string }[]).map(({ id, icon, title }) => (
-                      <button
-                        key={id}
-                        onClick={() => toggleInlineAction(id)}
-                        title={title}
-                        className={`p-1.5 rounded-lg border transition-all ${visibleInlineActions.has(id) ? 'bg-primary/20 border-primary/40 text-primary' : 'bg-surface-container-highest border-outline/20 text-outline/40'}`}
-                      >
-                        {icon}
-                      </button>
-                    ))}
-                  </div>
+                        <details className="relative" data-table-menu>
+                          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-xl border border-outline-variant px-3 text-sm font-semibold text-on-surface-variant hover:text-on-surface [&::-webkit-details-marker]:hidden">
+                            <SlidersHorizontal className="size-4" aria-hidden="true" />
+                            {isEncounterActive ? 'Table' : 'Display'}
+                          </summary>
+                          <div className="absolute right-0 z-40 mt-1 w-80 max-w-[calc(100vw-2rem)] space-y-3 rounded-xl border border-outline-variant bg-surface-container-highest p-3 shadow-2xl">
+                            {isEncounterActive && <div className="flex flex-wrap items-center gap-2">{hueControl}{weatherControl}{playerViewControl}</div>}
+                            {showNumberControl}
+                            {rowButtonControls}
+                          </div>
+                        </details>
+                      </>
+                    );
+                  })()}
                 </div>
                 {(() => {
                   const roundNote = encounterNotes?.rounds.find(r => r.round === currentRound);
@@ -1188,12 +1222,11 @@ export const MainContent: React.FC<MainContentProps> = ({
                                   handleUpdateCombatant({ ...combatant, concentratingOn: undefined, concentrationTargets: undefined, conditions: combatant.conditions.filter(c => c !== 'concentrating') });
                                   clearConCheck?.(combatant.id);
                                 }}
-                                onConcentrationCheckTriggered={(dc) => triggerConCheck?.(combatant.id, dc)}
                                 companions={companionMap.get(combatant.id)}
                                 monsters={monsters}
                                 onRevertPolymorph={handleRevertPolymorph}
                                 onAddCompanion={handleAddCompanion && combatant.type === 'player' ? (t) => handleAddCompanion(combatant.id, t) : undefined}
-                                onUpdateCompanion={handleUpdateCombatant}
+                                onCompanionHp={(companionId) => { setQuickActionMode('damage'); setQuickActionCombatantId(companionId); setIsQuickActionModalOpen(true); }}
                                 onRemoveCompanion={handleDeleteCombatant}
                                 onRemove={handleDeleteCombatant ? () => handleDeleteCombatant(combatant.id) : undefined}
                                 onEditLibrary={combatant.type === 'monster' ? () => {

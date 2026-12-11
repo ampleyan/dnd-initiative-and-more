@@ -272,9 +272,15 @@ export const EditCombatantModal: React.FC<EditCombatantModalProps> = ({
             <input type="number" className={`${INPUT}${autoFilled ? ' ring-2 ring-blue-500/50' : ''}`} value={formData.ac} onChange={e => setFormData({ ...formData, ac: parseInt(e.target.value) || 0 })} />
           </div>
         </div>
-        <div className="space-y-1">
-          <label className={LABEL}>Speed</label>
-          <input className={INPUT} value={formData.speed ?? ''} onChange={e => setFormData({ ...formData, speed: e.target.value })} placeholder="30 ft." />
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-1">
+            <label htmlFor="edit-combatant-initiative" className={LABEL}>Initiative</label>
+            <input id="edit-combatant-initiative" type="number" inputMode="numeric" className={INPUT} value={formData.initiative} onChange={e => setFormData({ ...formData, initiative: parseInt(e.target.value) || 0 })} />
+          </div>
+          <div className="space-y-1">
+            <label className={LABEL}>Speed</label>
+            <input className={INPUT} value={formData.speed ?? ''} onChange={e => setFormData({ ...formData, speed: e.target.value })} placeholder="30 ft." />
+          </div>
         </div>
 
         {/* Combat traits */}

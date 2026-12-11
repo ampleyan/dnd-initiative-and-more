@@ -85,5 +85,5 @@ it('does not render disabled DM notes or its reopen button', async () => {
   render(app('/encounters/a'));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'DM sticky note' })).not.toBeInTheDocument());
   expect(screen.queryByRole('region', { name: 'DM sticky note' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'DM Note' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /DM note/i })).not.toBeInTheDocument();
 });

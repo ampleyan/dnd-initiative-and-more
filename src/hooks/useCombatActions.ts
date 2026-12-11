@@ -104,6 +104,26 @@ export function useCombatActions(params: CombatActionsParams) {
   const [pendingConChecks, setPendingConChecks] = useState<Record<string, number>>({});
   const wasEncounterActiveRef = React.useRef(isEncounterActive);
   const playerPatchControllersRef = React.useRef<Map<string, AbortController>>(new Map());
+  // Writes that failed to reach the server, keyed so a later success for the same
+  // combatant (or turn) clears them. The DM sees a count and can retry.
+  const unsyncedRef = React.useRef<Map<string, () => Promise<unknown>>>(new Map());
+  const [unsyncedCount, setUnsyncedCount] = useState(0);
+  const markSynced = useCallback((key: string) => {
+    if (unsyncedRef.current.delete(key)) setUnsyncedCount(unsyncedRef.current.size);
+  }, []);
+  const markUnsynced = useCallback((key: string, retry: () => Promise<unknown>, message: string) => {
+    const isNew = !unsyncedRef.current.has(key);
+    unsyncedRef.current.set(key, retry);
+    setUnsyncedCount(unsyncedRef.current.size);
+    if (isNew) showError(message);
+  }, [showError]);
+  const retryUnsynced = useCallback(async () => {
+    const entries = [...unsyncedRef.current.entries()];
+    const results = await Promise.allSettled(entries.map(([, retry]) => retry()));
+    results.forEach((result, i) => { if (result.status === 'fulfilled') unsyncedRef.current.delete(entries[i][0]); });
+    setUnsyncedCount(unsyncedRef.current.size);
+    if (unsyncedRef.current.size > 0) showError('Still not saved. Check that this device is connected to the tracker, then retry.');
+  }, [showError]);
 
   const resetHistory = useCallback(() => {
     setActionHistory([]);
@@ -254,11 +274,14 @@ export function useCombatActions(params: CombatActionsParams) {
 
     if (isDbAvailable) {
       isSyncingRef.current++;
-      api.combatants.update(updated.id, combatantWithEncounter)
-        .then(() => { isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now(); })
+      const syncKey = `combatant:${updated.id}`;
+      const persist = () => api.combatants.update(updated.id, combatantWithEncounter);
+      persist()
+        .then(() => { isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now(); markSynced(syncKey); })
         .catch((e: unknown) => {
           isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now();
           console.error('Failed to persist combatant update', e);
+          markUnsynced(syncKey, persist, `${updated.name} wasn't saved. The player view may be out of date. Use Retry in the combat header.`);
         });
 
       if (updated.type === 'player' && updated.playerId) {
@@ -457,13 +480,15 @@ export function useCombatActions(params: CombatActionsParams) {
     if (isDbAvailable && currentEncounterId) {
       const encId = currentEncounterId;
       isSyncingRef.current++;
-      api.combatants.bulkUpdate(
+      const persistTurn = () => api.combatants.bulkUpdate(
         encId,
         updatedCombatants.map(c => ({ ...c, encounterId: encId })),
         { name: encounterName, currentRound: nextRound, currentTurnIndex: nextIndex, isEncounterActive: true, trackingData: combatantTracking }
-      )
+      );
+      persistTurn()
         .then(() => {
           isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now();
+          markSynced('turn');
           setSavedEncounters(prev =>
             prev.map(e => e.id === encId ? { ...e, currentRound: nextRound } : e)
           );
@@ -471,6 +496,7 @@ export function useCombatActions(params: CombatActionsParams) {
         .catch((e: unknown) => {
           isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now();
           console.error('Failed to persist turn change', e);
+          markUnsynced('turn', persistTurn, "The turn change wasn't saved. The player view may show the wrong turn. Use Retry in the combat header.");
         });
     }
   };
@@ -512,18 +538,21 @@ export function useCombatActions(params: CombatActionsParams) {
     if (isDbAvailable && currentEncounterId) {
       const encId = currentEncounterId;
       isSyncingRef.current++;
-      api.combatants.bulkUpdate(
+      const persistTurn = () => api.combatants.bulkUpdate(
         encId,
         updatedCombatants.map(c => ({ ...c, encounterId: encId })),
         { name: encounterName, currentRound: prevRound, currentTurnIndex: prevIndex, isEncounterActive: true, trackingData: combatantTracking }
-      )
+      );
+      persistTurn()
         .then(() => {
           isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now();
+          markSynced('turn');
           setSavedEncounters(prev => prev.map(e => e.id === encId ? { ...e, currentRound: prevRound } : e));
         })
         .catch((e: unknown) => {
           isSyncingRef.current = Math.max(0, isSyncingRef.current - 1); if (isSyncingRef.current === 0) lastWriteEndRef.current = Date.now();
           console.error('Failed to persist prev-turn change', e);
+          markUnsynced('turn', persistTurn, "The turn change wasn't saved. The player view may show the wrong turn. Use Retry in the combat header.");
         });
     }
   };
@@ -793,6 +822,8 @@ export function useCombatActions(params: CombatActionsParams) {
     pendingConChecks,
     triggerConCheck,
     clearConCheck,
+    unsyncedCount,
+    retryUnsynced,
     handlePolymorph,
     handleRevertPolymorph,
   };

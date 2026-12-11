@@ -359,7 +359,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </a>
           </div>
         )}
-        <button
+        {!isEncounterActive && <button
           data-onboarding="new-encounter"
           onClick={() => {
             setCombatants([]);
@@ -371,12 +371,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }}
           title={collapsed ? "New Encounter" : undefined}
           className={cn(
-            "w-full bg-gradient-to-r from-[#4A90E2] to-[#357ABD] text-white rounded-xl font-bold text-sm shadow-lg shadow-blue-500/20 hover:scale-[1.02] active:scale-95 transition-all flex items-center justify-center",
+            "w-full bg-primary text-on-primary rounded-xl font-bold text-sm hover:bg-primary/85 transition-colors flex items-center justify-center",
             collapsed ? "h-12 w-12" : "py-4"
           )}
         >
           {collapsed ? <Plus className="w-6 h-6" /> : "New Encounter"}
-        </button>
+        </button>}
 
         {onShowOnboarding && (
           <button

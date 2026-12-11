@@ -19,7 +19,7 @@ export const TurnTimer: React.FC<TurnTimerProps> = ({ startedAt }) => {
   const s = totalSec % 60;
 
   return (
-    <span className="text-[10px] font-mono text-outline/50 tabular-nums ml-1.5 select-none">
+    <span className="ml-1.5 select-none font-headline text-[11px] font-semibold tabular-nums text-on-surface-variant" aria-label="Turn time">
       {m}:{String(s).padStart(2, '0')}
     </span>
   );

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Menu, ChevronRight, UserPlus, Users, Settings, Keyboard, Undo2, Redo2 } from 'lucide-react';
+import { Menu, ChevronLeft, ChevronRight, UserPlus, Users, Settings, Keyboard, Undo2, Redo2, CloudOff, HeartCrack } from 'lucide-react';
 import { Routes, Route, Navigate, NavLink } from 'react-router-dom';
 import { CONDITIONS } from './constants';
 import { cn } from './lib/utils';
@@ -138,6 +138,8 @@ export default function App() {
     addLogEntry,
     combatLog,
     pendingConChecks,
+    unsyncedCount,
+    retryUnsynced,
     triggerConCheck,
     clearConCheck,
     campaigns,
@@ -221,25 +223,23 @@ export default function App() {
       else if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && !e.shiftKey) { e.preventDefault(); handleUndo?.(); }
       else if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && e.shiftKey) { e.preventDefault(); handleRedo?.(); }
       else if (e.key === 'd' || e.key === 'D') {
-        if (!activeCombatant) return;
-        setQuickActionCombatantId(activeCombatant.id);
+        // The active creature usually deals the damage, so only preselect a target the DM picked.
+        setQuickActionCombatantId(selectedCombatantId && selectedCombatantId !== activeCombatant?.id ? selectedCombatantId : null);
         setQuickActionMode('damage');
         setIsQuickActionModalOpen(true);
       } else if (e.key === 'h' || e.key === 'H') {
-        if (!activeCombatant) return;
-        setQuickActionCombatantId(activeCombatant.id);
+        setQuickActionCombatantId(selectedCombatantId ?? activeCombatant?.id ?? null);
         setQuickActionMode('heal');
         setIsQuickActionModalOpen(true);
       } else if (e.key === 't' || e.key === 'T') {
-        if (!activeCombatant) return;
-        setQuickActionCombatantId(activeCombatant.id);
+        setQuickActionCombatantId(selectedCombatantId ?? activeCombatant?.id ?? null);
         setQuickActionMode('tempHp');
         setIsQuickActionModalOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isEncounterActive, isPlayerView, isEditModalOpen, isStatusModalOpen, isQuickActionModalOpen, isMonsterEditModalOpen, isSaveEncounterModalOpen, isEncounterCreatorOpen, isInitiativeModalOpen, isCommandPaletteOpen, actionModal, showSummary, handleNextTurn, handlePrevTurn, handleUndo, handleRedo, activeCombatant, setQuickActionCombatantId, setQuickActionMode, setIsQuickActionModalOpen]);
+  }, [isEncounterActive, isPlayerView, isEditModalOpen, isStatusModalOpen, isQuickActionModalOpen, isMonsterEditModalOpen, isSaveEncounterModalOpen, isEncounterCreatorOpen, isInitiativeModalOpen, isCommandPaletteOpen, actionModal, showSummary, handleNextTurn, handlePrevTurn, handleUndo, handleRedo, activeCombatant, selectedCombatantId, setQuickActionCombatantId, setQuickActionMode, setIsQuickActionModalOpen]);
 
   const [sounds, setSounds] = React.useState<import('./types').Sound[]>([]);
 
@@ -729,7 +729,7 @@ export default function App() {
         )}
         {/* Combat Focus Header — shown only during active combat */}
         {isEncounterActive && !isPlayerView && (
-          <div className="sticky top-0 z-30 flex items-center justify-between gap-1 px-2 py-2 sm:gap-3 sm:px-4 bg-[#05070A]/95 backdrop-blur-sm border-b border-white/5 shrink-0">
+          <div className="sticky top-0 z-30 flex items-center justify-between gap-1 px-2 py-2 sm:gap-3 sm:px-4 bg-surface-container-lowest/95 backdrop-blur-sm border-b border-outline-variant shrink-0">
             {compactNavigation}
             <button
               onClick={() => navigate('/encounters')}
@@ -738,41 +738,54 @@ export default function App() {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
               <button
                 onClick={() => navigate('/encounters')}
-                className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-500/15 border border-amber-500/25 rounded-lg shrink-0 hover:bg-amber-500/25 transition-colors"
+                className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-3 transition-colors hover:bg-surface-container-high"
                 title="Go to active encounter"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-                <span className="text-[10px] font-black text-amber-400 uppercase tracking-widest truncate max-w-[120px]">
-                  ⚔ {encounterName}
-                </span>
-                <span className="text-[9px] text-amber-300/70 shrink-0">· R{currentRound}</span>
+                <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">Round</span>
+                <span className="font-headline text-lg font-black tabular-nums leading-none text-primary">{currentRound}</span>
               </button>
               {sortedCombatants.length > 0 && (
-                <div className="hidden md:flex items-center gap-0.5 shrink-0 max-w-24 overflow-hidden">
-                  {sortedCombatants.map((c, i) => (
-                    <div
-                      key={c.id}
-                      title={c.name}
-                      className={cn(
-                        "rounded-full transition-all duration-300",
-                        i === currentTurnIndex
-                          ? "w-2.5 h-2.5 bg-primary shadow-[0_0_6px_rgba(173,198,255,0.8)]"
-                          : i < currentTurnIndex
-                          ? "w-1.5 h-1.5 bg-white/20"
-                          : "w-1.5 h-1.5 bg-white/10"
-                      )}
-                    />
-                  ))}
-                </div>
+                <span className="hidden shrink-0 text-xs font-semibold tabular-nums text-on-surface-variant xl:inline" title="Turn in this round">
+                  Turn {Math.min(currentTurnIndex + 1, sortedCombatants.length)} of {sortedCombatants.length}
+                </span>
               )}
-              <span className="text-sm font-headline font-bold text-on-surface truncate">
-                {activeCombatant?.name ?? encounterName}
+              <span className="min-w-0 shrink-[3] truncate font-headline text-base font-bold text-on-surface">
+                {activeCombatant ? (displayNames.get(activeCombatant.id) ?? activeCombatant.name) : encounterName}
               </span>
+              {(() => {
+                const dying = sortedCombatants.filter(c => c.type === 'player' && c.hp.current <= 0 && c.deathSaves && !c.deathSaves.stable && !c.tags.includes('dead'));
+                if (dying.length === 0) return null;
+                const first = dying[0];
+                return (
+                  <button
+                    type="button"
+                    onClick={() => document.querySelector(`[data-combatant-id="${CSS.escape(first.id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
+                    className="flex min-h-11 min-w-0 max-w-56 shrink-0 items-center gap-1.5 rounded-xl border border-red-400/50 bg-red-400/15 px-3 text-xs font-bold text-red-200 hover:bg-red-400/25"
+                    title="Show the dying character"
+                  >
+                    <HeartCrack className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{dying.length === 1 ? `${displayNames.get(first.id) ?? first.name} dying` : `${dying.length} dying`}</span>
+                    {dying.length === 1 && <span className="hidden tabular-nums text-red-200/80 xl:inline">{first.deathSaves!.successes} saved · {first.deathSaves!.failures} failed</span>}
+                  </button>
+                );
+              })()}
             </div>
             <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+              {unsyncedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { void retryUnsynced(); }}
+                  className="flex min-h-11 items-center gap-1.5 rounded-xl border border-error/40 bg-error/15 px-3 text-xs font-bold text-error transition-colors hover:bg-error/25"
+                  title="Some changes didn't reach the server. Tap to send them again."
+                >
+                  <CloudOff className="size-4 shrink-0" aria-hidden="true" />
+                  <span>{unsyncedCount} not saved</span>
+                  <span className="underline underline-offset-2">Retry</span>
+                </button>
+              )}
               <button
                 onClick={handleUndo}
                 disabled={!canUndo}
@@ -833,10 +846,20 @@ export default function App() {
                 <span className="hidden sm:inline">Add</span>
               </button>
               <button
-                onClick={handleNextTurn}
-                className="flex min-h-11 items-center gap-1 px-2 sm:gap-2 sm:px-4 bg-primary hover:bg-primary/80 text-on-primary rounded-xl font-bold text-sm transition-colors"
+                onClick={handlePrevTurn}
+                aria-label="Previous turn"
+                title="Previous turn (Shift+Space)"
+                className="grid min-h-11 min-w-11 place-items-center rounded-xl text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
               >
-                Next <ChevronRight className="w-4 h-4" />
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <button
+                onClick={handleNextTurn}
+                aria-label="Next turn"
+                title="Next turn (Space)"
+                className="flex min-h-12 items-center gap-1 px-3 sm:gap-2 sm:px-5 bg-primary hover:bg-primary/85 text-on-primary rounded-xl font-headline font-bold text-base transition-colors"
+              >
+                Next <ChevronRight className="w-5 h-5" />
               </button>
             </div>
           </div>
@@ -1018,11 +1041,12 @@ export default function App() {
         handleAddPlayerToEncounter={handleAddPlayerToEncounter}
         isQuickActionModalOpen={isQuickActionModalOpen}
         setIsQuickActionModalOpen={setIsQuickActionModalOpen}
-        quickActionCombatant={quickActionCombatant}
-        quickActionDisplayName={displayNames.get(quickActionCombatant?.id ?? '') ?? quickActionCombatant?.name}
         quickActionCombatantId={quickActionCombatantId}
         quickActionMode={quickActionMode}
         triggerConCheck={triggerConCheck}
+        displayNames={displayNames}
+        activeCombatantId={isEncounterActive ? activeCombatant?.id : undefined}
+        addLogEntry={addLogEntry}
         isSaveEncounterModalOpen={isSaveEncounterModalOpen}
         setIsSaveEncounterModalOpen={setIsSaveEncounterModalOpen}
         handleSaveEncounter={handleSaveEncounter}

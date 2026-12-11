@@ -5,6 +5,8 @@ interface DmStickyNoteProps {
   encounterId: string;
   value: string;
   onChange: (value: string) => void;
+  /** During combat the note starts tucked away so it never covers the turn controls. */
+  combatActive?: boolean;
 }
 
 type Position = { x: number; y: number };
@@ -14,40 +16,60 @@ function getPosition(id: string): Position {
     const saved = localStorage.getItem(`dm-sticky-position-${id}`);
     if (saved) return JSON.parse(saved) as Position;
   } catch {}
-  return { x: Math.max(8, window.innerWidth - 304), y: 88 };
+  return { x: Math.max(8, window.innerWidth - 304), y: Math.max(88, window.innerHeight - 300) };
 }
 
-export const DmStickyNote: React.FC<DmStickyNoteProps> = ({ encounterId, value, onChange }) => {
+export const DmStickyNote: React.FC<DmStickyNoteProps> = ({ encounterId, value, onChange, combatActive = false }) => {
   const [position, setPosition] = React.useState(() => getPosition(encounterId));
-  const [collapsed, setCollapsed] = React.useState(false);
+  const [collapsed, setCollapsed] = React.useState(combatActive);
   const [closed, setClosed] = React.useState(() => localStorage.getItem(`dm-sticky-closed-${encounterId}`) === 'true');
   const drag = React.useRef<{ x: number; y: number } | null>(null);
 
   React.useEffect(() => {
     setPosition(getPosition(encounterId));
     setClosed(localStorage.getItem(`dm-sticky-closed-${encounterId}`) === 'true');
-    setCollapsed(false);
+    setCollapsed(combatActive);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [encounterId]);
+
+  React.useEffect(() => {
+    if (combatActive) setCollapsed(true);
+  }, [combatActive]);
 
   React.useEffect(() => {
     localStorage.setItem(`dm-sticky-position-${encounterId}`, JSON.stringify(position));
   }, [encounterId, position]);
 
+  const pill = 'fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex min-h-11 items-center gap-2 rounded-full border border-amber-400/40 bg-surface-container-highest px-4 text-sm font-semibold text-on-surface shadow-lg hover:bg-surface-container-high';
+
   if (closed) {
     return (
       <button
-        onClick={() => { setClosed(false); localStorage.removeItem(`dm-sticky-closed-${encounterId}`); }}
-        className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-300 px-3 py-2 text-xs font-bold text-slate-950 shadow-xl"
+        type="button"
+        onClick={() => { setClosed(false); setCollapsed(false); localStorage.removeItem(`dm-sticky-closed-${encounterId}`); }}
+        className={pill}
       >
-        <StickyNote className="h-4 w-4" /> DM Note
+        <StickyNote className="size-4 text-amber-300" aria-hidden="true" /> DM note
       </button>
     );
   }
 
+  if (collapsed) {
+    return (
+      <button type="button" onClick={() => setCollapsed(false)} className={pill} aria-label="Open DM note">
+        <StickyNote className="size-4 text-amber-300" aria-hidden="true" />
+        DM note
+        {value.trim() && <span className="size-2 rounded-full bg-amber-300" aria-label="has text" />}
+      </button>
+    );
+  }
+
+  const headerButton = 'grid min-h-11 min-w-11 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface';
+
   return (
-    <section className="fixed z-50 h-52 w-72 min-h-20 min-w-60 resize overflow-auto rounded-xl border border-amber-300/40 bg-amber-100 text-slate-900 shadow-2xl" style={{ left: position.x, top: position.y }} aria-label="DM sticky note">
+    <section className="fixed z-50 flex h-56 w-72 min-h-24 min-w-60 resize flex-col overflow-auto rounded-xl border border-amber-400/40 bg-surface-container-highest text-on-surface shadow-2xl" style={{ left: position.x, top: position.y }} aria-label="DM sticky note">
       <div
-        className="flex cursor-move items-center gap-2 border-b border-amber-900/15 bg-amber-200/80 px-3 py-2"
+        className="flex cursor-move touch-none items-center gap-2 border-b border-outline-variant pl-3"
         onPointerDown={event => {
           event.currentTarget.setPointerCapture(event.pointerId);
           drag.current = { x: event.clientX - position.x, y: event.clientY - position.y };
@@ -62,34 +84,37 @@ export const DmStickyNote: React.FC<DmStickyNoteProps> = ({ encounterId, value, 
         onPointerUp={() => { drag.current = null; }}
         onPointerCancel={() => { drag.current = null; }}
       >
-        <Grip className="h-4 w-4 text-amber-900/60" />
-        <span className="flex-1 text-xs font-black uppercase tracking-widest">DM Note</span>
+        <Grip className="size-4 text-on-surface-variant" aria-hidden="true" />
+        <StickyNote className="size-4 text-amber-300" aria-hidden="true" />
+        <span className="flex-1 text-[11px] font-bold uppercase tracking-[0.1em] text-amber-200">DM note</span>
         <button
+          type="button"
           onPointerDown={event => event.stopPropagation()}
-          onClick={() => setCollapsed(current => !current)}
-          className="rounded p-1 hover:bg-amber-300"
-          title={collapsed ? 'Expand note' : 'Collapse note'}
+          onClick={() => setCollapsed(true)}
+          className={headerButton}
+          aria-label="Minimize note"
+          title="Minimize note"
         >
-          <Minus className="h-4 w-4" />
+          <Minus className="size-4" />
         </button>
         <button
+          type="button"
           onPointerDown={event => event.stopPropagation()}
           onClick={() => { setClosed(true); localStorage.setItem(`dm-sticky-closed-${encounterId}`, 'true'); }}
-          className="rounded p-1 hover:bg-amber-300"
+          className={headerButton}
+          aria-label="Close note"
           title="Close note"
         >
-          <X className="h-4 w-4" />
+          <X className="size-4" />
         </button>
       </div>
-      {!collapsed && (
-        <textarea
-          value={value}
-          onChange={event => onChange(event.target.value)}
-          placeholder="Write a tip, reminder, or scene cue..."
-          className="h-[calc(100%-41px)] min-h-10 w-full resize-none bg-amber-50/70 p-3 text-sm leading-relaxed outline-none placeholder:text-amber-900/45"
-          aria-label="DM note text"
-        />
-      )}
+      <textarea
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        placeholder="Write a tip, reminder, or scene cue..."
+        className="min-h-10 w-full flex-1 resize-none bg-surface-container-lowest/60 p-3 text-sm leading-relaxed text-on-surface outline-none placeholder:text-on-surface-variant/80"
+        aria-label="DM note text"
+      />
     </section>
   );
 };
