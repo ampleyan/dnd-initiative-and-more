@@ -175,6 +175,7 @@ export default function App() {
   const pendingNotesRef = React.useRef(new Map<string, { notes: EncounterNotes; saving: boolean }>());
   const [sidebarView, setSidebarView] = React.useState<'details' | 'notes'>('details');
   const [isMobileRightPanelOpen, setIsMobileRightPanelOpen] = React.useState(false);
+  const [detailsFocus, setDetailsFocus] = React.useState<{ tab: 'spells'; nonce: number } | null>(null);
 
   const [showLog, setShowLog] = React.useState(false);
   const [showLogToPlayers, setShowLogToPlayers] = React.useState(false);
@@ -554,6 +555,12 @@ export default function App() {
       setSelectedCombatantId(id);
       setSidebarView('details');
       setIsMobileRightPanelOpen(true);
+    },
+    onOpenCombatantSpells: (id: string) => {
+      setSelectedCombatantId(id);
+      setSidebarView('details');
+      setIsMobileRightPanelOpen(true);
+      setDetailsFocus(previous => ({ tab: 'spells', nonce: (previous?.nonce ?? 0) + 1 }));
     },
     displayNames,
     addLogEntry,
@@ -1024,6 +1031,7 @@ export default function App() {
             }}
             isAdmin={user?.role === 'admin'}
             isMobileOpen={isMobileRightPanelOpen}
+            focusRequest={detailsFocus}
             onMobileClose={() => setIsMobileRightPanelOpen(false)}
           />
         </ErrorBoundary>

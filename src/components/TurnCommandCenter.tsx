@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, Shield, Swords, X } from 'lucide-react';
+import { Heart, Shield, Sparkles, Swords, X } from 'lucide-react';
 import type { Combatant, LogEntry, MonsterAction, TurnLedgerItem } from '../types';
 import { CONDITIONS } from '../constants';
 import { AvatarImg } from './AvatarImg';
@@ -50,6 +50,8 @@ interface TurnCommandCenterProps {
   onUseAction?: (actor: Combatant, action: MonsterAction) => void;
   /** Opens the HP pad: damage starts with no target, heal targets the active combatant. */
   onOpenHpPad?: (mode: 'damage' | 'heal') => void;
+  /** Opens the details sheet on the active combatant's spell list. */
+  onOpenSpells?: () => void;
   onUpdateCombatant?: (combatant: Combatant) => void;
   addLogEntry?: (entry: Omit<LogEntry, 'id' | 'round' | 'timestamp'>) => void;
   sortedCombatants?: Combatant[];
@@ -65,6 +67,7 @@ export function TurnCommandCenter({
   displayNames,
   onUseAction,
   onOpenHpPad,
+  onOpenSpells,
   onUpdateCombatant,
   addLogEntry,
   sortedCombatants,
@@ -104,6 +107,11 @@ export function TurnCommandCenter({
       <button type="button" onClick={() => onOpenHpPad('heal')} className={cn('inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-400/10 px-4 text-sm font-bold text-emerald-200 transition-colors hover:bg-emerald-400/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-none', pinned ? 'min-h-11' : 'min-h-12')}>
         <Heart className="size-4" aria-hidden="true" /> Heal
       </button>
+      {onOpenSpells && !!activeCombatant.spells?.length && (
+        <button type="button" onClick={onOpenSpells} aria-label="Spells" title="Spells" className={cn('inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-violet-400/50 bg-violet-400/10 px-4 text-sm font-bold text-violet-200 transition-colors hover:bg-violet-400/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-none lg:hidden', pinned ? 'min-h-11' : 'min-h-12')}>
+          <Sparkles className="size-4" aria-hidden="true" /> <span className={pinned ? 'sr-only' : undefined}>Spells</span>
+        </button>
+      )}
     </div>
   );
 

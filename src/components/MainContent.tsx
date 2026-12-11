@@ -252,6 +252,7 @@ interface MainContentProps {
   selectedCombatantId?: string | null;
   setSelectedCombatantId: (id: string | null) => void;
   onOpenCombatantDetails?: (id: string) => void;
+  onOpenCombatantSpells?: (id: string) => void;
   activeBackground?: string;
   activeBackgroundOpacity?: number;
   activePanelOpacity?: number;
@@ -375,6 +376,7 @@ export const MainContent: React.FC<MainContentProps> = ({
   selectedCombatantId,
   setSelectedCombatantId,
   onOpenCombatantDetails,
+  onOpenCombatantSpells,
   activeBackground,
   activeBackgroundOpacity,
   activePanelOpacity,
@@ -1168,6 +1170,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                       .find(combatant => combatant.type === 'player' || combatant.hp.current > 0)}
                     displayNames={displayNames}
                     onUseAction={onUseSpellFromLibrary}
+                    onOpenSpells={onOpenCombatantSpells ? () => onOpenCombatantSpells(active.id) : undefined}
                     onOpenHpPad={(mode) => {
                       setQuickActionMode(mode);
                       setQuickActionCombatantId(mode === 'heal' ? active.id : (selectedCombatantId && selectedCombatantId !== active.id ? selectedCombatantId : null));

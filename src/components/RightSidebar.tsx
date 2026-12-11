@@ -287,6 +287,8 @@ interface RightSidebarProps {
   onSetSidebarView: (view: 'details' | 'notes') => void;
   isMobileOpen?: boolean;
   onMobileClose?: () => void;
+  /** Switches to a tab and scrolls it into view; a new nonce repeats the request. */
+  focusRequest?: { tab: ActionTab; nonce: number } | null;
 }
 
 export const RightSidebar: React.FC<RightSidebarProps> = ({
@@ -315,6 +317,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   onSetSidebarView,
   isMobileOpen,
   onMobileClose,
+  focusRequest,
 }) => {
   const [customAction, setCustomAction] = React.useState('');
   const [actionTab, setActionTab] = React.useState<ActionTab>('attacks');
@@ -324,6 +327,31 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const [collapsedLevels, setCollapsedLevels] = React.useState<Set<number | 'unknown'>>(new Set());
   const [editingHp, setEditingHp] = React.useState(false);
   const [hpInput, setHpInput] = React.useState('');
+  const actionTabsRef = React.useRef<HTMLDivElement>(null);
+  // The tab list mounts a beat after the sheet opens (the details animate in), so retry briefly.
+  const scrollTabsIntoView = React.useCallback(() => {
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const attempt = () => {
+      if (actionTabsRef.current) actionTabsRef.current.scrollIntoView({ block: 'start' });
+      else if (tries++ < 20) timer = setTimeout(attempt, 50);
+    };
+    timer = setTimeout(attempt, 0);
+    return () => clearTimeout(timer);
+  }, []);
+  // Reopening the sheet after using the Spells tab lands on the spell list, not the portrait.
+  const lastTabRef = React.useRef(actionTab);
+  lastTabRef.current = actionTab;
+  React.useEffect(() => {
+    if (!isMobileOpen || lastTabRef.current !== 'spells') return;
+    return scrollTabsIntoView();
+  }, [isMobileOpen, selectedCombatant?.id, scrollTabsIntoView]);
+  React.useEffect(() => {
+    if (!focusRequest) return;
+    setActionTab(focusRequest.tab);
+    setSearch('');
+    return scrollTabsIntoView();
+  }, [focusRequest, scrollTabsIntoView]);
 
   const displayedCombatant = selectedCombatant;
   const isEncounterView = activeTab === 'encounters' && !!currentEncounterId;
@@ -913,7 +941,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
               {/* Tabs */}
               {(attacks.length > 0 || abilities.length > 0 || spells.length > 0) && (
-                <div className="flex flex-col flex-1 min-h-[min(26rem,65dvh)] border-t border-outline-variant/10">
+                <div ref={actionTabsRef} className="flex flex-col flex-1 min-h-[min(26rem,65dvh)] border-t border-outline-variant/10">
                   {/* Tab bar */}
                   <div className="sticky top-0 z-10 flex shrink-0 border-b border-outline-variant/10 bg-surface-container-lowest">
                     {tabs.map(t => (

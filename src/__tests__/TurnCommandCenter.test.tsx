@@ -47,6 +47,17 @@ describe('TurnCommandCenter', () => {
     expect(onOpenHpPad).toHaveBeenNthCalledWith(2, 'heal');
   });
 
+  it('opens the spell list in one tap, only for combatants that have spells', () => {
+    const onOpenSpells = vi.fn();
+    const caster = { ...combatant('c', 'Happy', 20, 20), spells: [{ name: 'Vicious Mockery', category: 'spell' as const, description: '' }] };
+    const { rerender } = render(<TurnCommandCenter currentRound={1} activeCombatant={caster} onOpenHpPad={vi.fn()} onOpenSpells={onOpenSpells} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Spells' }));
+    expect(onOpenSpells).toHaveBeenCalledTimes(1);
+
+    rerender(<TurnCommandCenter currentRound={1} activeCombatant={combatant('m', 'Goblin', 7, 7)} onOpenHpPad={vi.fn()} onOpenSpells={onOpenSpells} />);
+    expect(screen.queryByRole('button', { name: 'Spells' })).not.toBeInTheDocument();
+  });
+
   it('uses display names and cleans 5etools markup in action labels', () => {
     const active = { ...combatant('active', 'Envy', 12, 20), actions: [{ name: 'Petrifying Breath {@recharge 5}', description: '' }] };
     const next = combatant('next', 'Envy', 18, 18);
