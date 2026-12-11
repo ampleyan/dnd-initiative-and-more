@@ -19,6 +19,7 @@ import { CONDITIONS } from '../constants';
 import { CONDITION_TONE_CLASS, conditionTone } from '../lib/conditionTone';
 
 type ActionTab = 'attacks' | 'abilities' | 'spells';
+const STATS_OPEN_KEY = 'details-stats-open';
 
 type SpellType = 'attack' | 'save' | 'heal' | 'buff' | 'utility';
 type SpellTarget = 'self' | 'touch' | 'aoe' | 'ally' | 'enemy' | 'any';
@@ -354,6 +355,20 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   }, [focusRequest, scrollTabsIntoView]);
 
   const displayedCombatant = selectedCombatant;
+  // Stats, traits and quick edits fold away so the spell list starts high. Open by default
+  // for players (their stats get checked most) and closed for monsters, until the DM chooses.
+  const [statsPref, setStatsPref] = React.useState<boolean | null>(() => {
+    try {
+      const stored = localStorage.getItem(STATS_OPEN_KEY);
+      return stored === null ? null : stored === '1';
+    } catch { return null; }
+  });
+  const statsOpen = statsPref ?? displayedCombatant?.type === 'player';
+  const toggleStats = () => {
+    const next = !statsOpen;
+    setStatsPref(next);
+    try { localStorage.setItem(STATS_OPEN_KEY, next ? '1' : '0'); } catch { /* storage unavailable */ }
+  };
   const isEncounterView = activeTab === 'encounters' && !!currentEncounterId;
 
   React.useEffect(() => {
@@ -430,7 +445,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         />
       )}
     <aside id="combatant-details" aria-label="Combatant details" className={cn(
-      "bg-surface-container-lowest border-outline-variant/15 flex-col lg:flex lg:w-64 xl:w-72 2xl:w-80 lg:border-l lg:h-full lg:sticky lg:top-0",
+      "bg-surface-container-lowest border-outline-variant/15 flex-col lg:flex lg:w-[clamp(22rem,calc(22rem+(100vw-1024px)*0.18),26rem)] lg:border-l lg:h-full lg:sticky lg:top-0",
       isMobileOpen
         ? "flex shrink-0 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-[60] max-lg:h-[80dvh] max-lg:w-full max-lg:rounded-t-2xl max-lg:border-t max-lg:shadow-2xl pb-safe"
         : "max-lg:hidden"
@@ -602,8 +617,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
                 {/* Portrait + key stats side by side */}
                 <div className="flex gap-2 mb-2">
-                  <div className="relative rounded-xl overflow-hidden shrink-0 w-16 h-16">
-                    <AvatarImg src={displayedCombatant.avatar} name={displayedCombatant.name} className="w-16 h-16 text-2xl" />
+                  <div className="relative rounded-xl overflow-hidden shrink-0 w-14 h-14">
+                    <AvatarImg src={displayedCombatant.avatar} name={displayedCombatant.name} className="w-14 h-14 text-xl" />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
                   </div>
                   <div className="flex-1 min-w-0 space-y-1">
@@ -712,6 +727,32 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   );
                 })()}
 
+                {/* Conditions */}
+                {displayedCombatant.conditions.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mb-1.5">
+                    {displayedCombatant.conditions.map(cId => {
+                      const condition = CONDITIONS.find(c => c.id === cId);
+                      return condition ? (
+                        <span key={cId} className={cn('rounded-md border px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide', CONDITION_TONE_CLASS[conditionTone(cId)])}>
+                          {condition.name}
+                        </span>
+                      ) : null;
+                    })}
+                  </div>
+                )}
+
+
+                <button
+                  type="button"
+                  aria-expanded={statsOpen}
+                  aria-controls="combatant-stats"
+                  onClick={toggleStats}
+                  className="mb-1.5 flex min-h-11 w-full items-center gap-2 rounded-lg border border-outline-variant px-3 text-xs font-bold text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
+                >
+                  Stats, saves and quick edits
+                  <ChevronDown className={cn('ml-auto size-4 transition-transform', statsOpen && 'rotate-180')} aria-hidden="true" />
+                </button>
+                {statsOpen && <div id="combatant-stats">
                 {/* Vulnerabilities / Resistances / Immunities */}
                 {displayedCombatant.type !== 'player' && (() => {
                   const vuln = displayedCombatant.vulnerabilities ?? [];
@@ -855,21 +896,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   );
                 })()}
 
-                {/* Conditions */}
-                {displayedCombatant.conditions.length > 0 && (
-                  <div className="flex flex-wrap gap-1 mb-1.5">
-                    {displayedCombatant.conditions.map(cId => {
-                      const condition = CONDITIONS.find(c => c.id === cId);
-                      return condition ? (
-                        <span key={cId} className={cn('rounded-md border px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide', CONDITION_TONE_CLASS[conditionTone(cId)])}>
-                          {condition.name}
-                        </span>
-                      ) : null;
-                    })}
-                  </div>
-                )}
-
-
                 {/* Class Features */}
                 {Object.keys(displayedCombatant.featureUses ?? {}).length > 0 && (
                   <div className="mb-1.5 px-0 py-1 border-t border-outline-variant/10">
@@ -902,7 +928,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 )}
 
                 {/* Compact action row: labelled, 44px, neutral except the damage action */}
-                <div className="mb-1.5 grid grid-cols-2 gap-1.5">
+                <div className="mb-1.5 grid grid-cols-3 gap-1.5">
                   <button
                     onClick={() => { setQuickActionMode?.('damage'); setQuickActionCombatantId(displayedCombatant.id); setIsQuickActionModalOpen(true); }}
                     className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-red-400/40 bg-red-400/10 text-xs font-bold text-red-200 transition-colors hover:bg-red-400/20"
@@ -926,7 +952,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       onClick={() => onUpdate?.({ ...displayedCombatant, isFriendly: !displayedCombatant.isFriendly })}
                       aria-pressed={!!displayedCombatant.isFriendly}
                       className={cn(
-                        'flex min-h-11 items-center justify-center gap-1.5 rounded-lg border text-xs font-bold transition-colors',
+                        'col-span-3 flex min-h-11 items-center justify-center gap-1.5 rounded-lg border text-xs font-bold transition-colors',
                         displayedCombatant.isFriendly
                           ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
                           : 'border-outline-variant text-on-surface hover:bg-surface-container-high',
@@ -937,6 +963,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     </button>
                   )}
                 </div>
+                </div>}
               </div>
 
               {/* Tabs */}
