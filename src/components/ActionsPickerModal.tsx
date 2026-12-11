@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Heart, Search, Shield, Sparkles, Swords, TrendingUp, Wand2, X, Zap } from 'lucide-react';
+import { ChevronLeft, Heart, Search, Shield, Sparkles, Swords, TrendingUp, Wand2, X, Zap } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { getSpellIcon } from '../lib/spellIcons';
 import { classifySpell, SPELL_TARGET_STYLE, SPELL_TYPE_STYLE, type SpellType } from '../lib/spellClassify';
@@ -26,8 +26,12 @@ interface ActionsPickerModalProps {
   initialTab: ActionsTab;
   spellLibrary: Spell[];
   combatLog: LogEntry[];
-  /** Opens the cast window for the chosen action. */
-  onUseAction: (action: MonsterAction, actor: Combatant) => void;
+  /** The action whose targets are being chosen on the right, if any. */
+  selected: MonsterAction | null;
+  onSelect: (action: MonsterAction, actor: Combatant) => void;
+  onClearSelection: () => void;
+  /** Renders the details, targets and Apply for the selected action. */
+  renderPanel: (action: MonsterAction) => React.ReactNode;
 }
 
 // Spells are coloured by what they do, so a glance tells a damage spell from a heal or a buff.
@@ -50,7 +54,7 @@ function RowIcon({ tab, name, school, kind }: { tab: ActionsTab; name: string; s
 }
 
 export const ActionsPickerModal: React.FC<ActionsPickerModalProps> = ({
-  isOpen, onClose, combatant, initialTab, spellLibrary, combatLog, onUseAction,
+  isOpen, onClose, combatant, initialTab, spellLibrary, combatLog, selected, onSelect, onClearSelection, renderPanel,
 }) => {
   const [requestedTab, setRequestedTab] = useState<ActionsTab>(initialTab);
   const [search, setSearch] = useState('');
@@ -110,7 +114,8 @@ export const ActionsPickerModal: React.FC<ActionsPickerModalProps> = ({
 
   if (!isOpen || !combatant || !tab) return null;
 
-  const use = (item: MonsterAction) => onUseAction({ ...item, category: tab.category }, combatant);
+  const use = (item: MonsterAction) => onSelect({ ...item, category: tab.category }, combatant);
+  const isSelected = (item: MonsterAction) => selected?.name === item.name && selected.category === tab.category;
 
   const renderRow = (item: MonsterAction) => {
     const spell = tab.key === 'spells' ? spellByName.get(item.name.toLowerCase()) : undefined;
@@ -128,9 +133,11 @@ export const ActionsPickerModal: React.FC<ActionsPickerModalProps> = ({
         key={item.name}
         type="button"
         onClick={() => use(item)}
+        aria-pressed={isSelected(item)}
         className={cn(
           'flex min-h-14 w-full items-center gap-3 rounded-2xl border bg-surface-container-low px-3 text-left transition-colors hover:bg-surface-container-high active:scale-[0.99]',
           kind ? kind.row : 'border-outline-variant/20 hover:border-primary/50',
+          isSelected(item) && 'ring-2 ring-primary/70 bg-surface-container-high',
           outOfSlots && 'opacity-50',
         )}
       >
@@ -169,7 +176,7 @@ export const ActionsPickerModal: React.FC<ActionsPickerModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={`${combatant.name}: attacks, spells and abilities`}
-        className="relative flex h-[min(92dvh,52rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-outline-variant/20 bg-surface-container shadow-2xl"
+        className="relative flex h-[min(92dvh,52rem)] w-full max-w-2xl flex-col lg:max-w-6xl overflow-hidden rounded-3xl border border-outline-variant/20 bg-surface-container shadow-2xl"
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-outline-variant/15 bg-surface-container-low p-3">
           <div className="min-w-0 px-1">
@@ -183,7 +190,7 @@ export const ActionsPickerModal: React.FC<ActionsPickerModalProps> = ({
                 type="button"
                 role="tab"
                 aria-selected={t.key === tab.key}
-                onClick={() => { setRequestedTab(t.key); setSearch(''); }}
+                onClick={() => { setRequestedTab(t.key); setSearch(''); onClearSelection(); }}
                 className={cn(
                   'flex min-h-11 flex-1 flex-col items-center justify-center rounded-xl text-sm font-bold leading-none transition-colors',
                   t.key === tab.key ? t.active : 'text-on-surface-variant hover:text-on-surface',
@@ -199,6 +206,8 @@ export const ActionsPickerModal: React.FC<ActionsPickerModalProps> = ({
           </button>
         </header>
 
+        <div className="flex min-h-0 flex-1">
+          <div className={cn('min-h-0 flex-1 flex-col lg:flex lg:w-[38%] lg:flex-none lg:border-r lg:border-outline-variant/15', selected ? 'hidden' : 'flex')}>
         <div className="shrink-0 px-3 pt-3">
           <label className="flex min-h-11 items-center gap-2 rounded-xl bg-surface-container-high px-3 text-on-surface-variant focus-within:ring-1 focus-within:ring-primary">
             <Search className="size-4 shrink-0" aria-hidden />
@@ -259,6 +268,25 @@ export const ActionsPickerModal: React.FC<ActionsPickerModalProps> = ({
                 );
               })
             : items.map(renderRow)}
+        </div>
+          </div>
+          <div className={cn('min-h-0 min-w-0 flex-1 flex-col lg:flex', selected ? 'flex' : 'hidden')}>
+            {selected ? (
+              <>
+                <button type="button" onClick={onClearSelection} aria-label="Back to the list" className="flex min-h-11 shrink-0 items-center gap-1 border-b border-outline-variant/15 px-3 text-sm font-bold text-on-surface-variant lg:hidden">
+                  <ChevronLeft className="size-4" aria-hidden /> {tab.label}
+                </button>
+                {renderPanel(selected)}
+              </>
+            ) : (
+              <div className="m-4 grid flex-1 place-items-center rounded-2xl border-2 border-dashed border-outline-variant/30 p-6 text-center text-on-surface-variant">
+                <div>
+                  <p className="font-headline text-xl font-bold text-on-surface">Pick {tab.key === 'spells' ? 'a spell' : tab.key === 'attacks' ? 'an attack' : 'an ability'}</p>
+                  <p className="mt-1 text-sm">Its details, targets and Apply show here.</p>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

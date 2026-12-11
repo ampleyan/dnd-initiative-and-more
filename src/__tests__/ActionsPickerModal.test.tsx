@@ -39,7 +39,8 @@ const log: LogEntry[] = [
 ];
 
 function open(over: Partial<React.ComponentProps<typeof ActionsPickerModal>> = {}) {
-  const onUseAction = vi.fn();
+  const onSelect = vi.fn();
+  const onClearSelection = vi.fn();
   const onClose = vi.fn();
   render(
     <ActionsPickerModal
@@ -49,11 +50,14 @@ function open(over: Partial<React.ComponentProps<typeof ActionsPickerModal>> = {
       initialTab="spells"
       spellLibrary={library}
       combatLog={log}
-      onUseAction={onUseAction}
+      selected={null}
+      onSelect={onSelect}
+      onClearSelection={onClearSelection}
+      renderPanel={action => <div data-testid="panel">Panel for {action.name}</div>}
       {...over}
     />,
   );
-  return { onUseAction, onClose };
+  return { onSelect, onClearSelection, onClose };
 }
 
 afterEach(cleanup);
@@ -93,13 +97,25 @@ describe('ActionsPickerModal', () => {
     expect(within(used).queryByRole('button', { name: /Faerie Fire/ })).not.toBeInTheDocument();
   });
 
-  it('hands the tapped row to the cast window tagged with its category', () => {
-    const { onUseAction } = open();
+  it('selects the tapped row tagged with its category and clears the selection when the tab changes', () => {
+    const { onSelect, onClearSelection } = open();
     fireEvent.click(screen.getByRole('button', { name: /Faerie Fire/ }));
-    expect(onUseAction).toHaveBeenCalledWith({ name: 'Faerie Fire', description: '', category: 'spell' }, combatant);
+    expect(onSelect).toHaveBeenCalledWith({ name: 'Faerie Fire', description: '', category: 'spell' }, combatant);
     fireEvent.click(screen.getByRole('tab', { name: /Attacks/ }));
+    expect(onClearSelection).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Greataxe/ }));
-    expect(onUseAction).toHaveBeenLastCalledWith({ name: 'Greataxe', description: 'Melee weapon attack.', category: 'attack' }, combatant);
+    expect(onSelect).toHaveBeenLastCalledWith({ name: 'Greataxe', description: 'Melee weapon attack.', category: 'attack' }, combatant);
+  });
+
+  it('shows a prompt until something is picked, then the cast panel beside the list', () => {
+    open();
+    expect(screen.getByText('Pick a spell')).toBeInTheDocument();
+    expect(screen.queryByTestId('panel')).not.toBeInTheDocument();
+    cleanup();
+    open({ selected: { name: 'Faerie Fire', description: '', category: 'spell' } });
+    expect(screen.getByTestId('panel')).toHaveTextContent('Panel for Faerie Fire');
+    expect(screen.getByRole('button', { name: /Faerie Fire/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Back to the list' })).toBeInTheDocument();
   });
 
   it('closes on Escape and renders nothing when closed', () => {

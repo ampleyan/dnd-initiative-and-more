@@ -685,6 +685,29 @@ export default function App() {
     </nav>
   );
 
+  const castWindow = (embedded: boolean) => (
+    <ActionExecutionModal
+      embedded={embedded}
+      isOpen={actionModal !== null}
+      onClose={closeActionModal}
+      actor={actionModal?.actor ?? null}
+      action={actionModal?.action ?? null}
+      combatants={combatants}
+      spellData={actionModal?.action.category === 'spell' ? spells.find(s => s.name.toLowerCase() === actionModal.action.name.toLowerCase()) : undefined}
+      onApply={params => { handleActionApply(params); setActionsPicker(null); }}
+      monsters={monsters}
+      onPolymorph={(targetId, monster) => {
+        const target = combatants.find(c => c.id === targetId);
+        if (target) handlePolymorph(target, monster);
+      }}
+      sounds={sounds}
+      onTogglePlay={handleTogglePlay}
+      playingIds={activePlayingIds}
+      autoplayEnabled={preferences.sound.autoplayEnabled}
+      onAutoplayEnabledChange={(autoplayEnabled) => updatePreferences(current => ({ ...current, sound: { ...current.sound, autoplayEnabled } }))}
+    />
+  );
+
   return (
     <AppShell
       sidebar={<>
@@ -1075,37 +1098,22 @@ export default function App() {
       />
 
 
-{/* Attacks / spells / abilities picker; the cast window below opens on top of it */}
+{/* Attacks / spells / abilities picker. It hosts the cast panel beside its list. */}
       <ActionsPickerModal
         isOpen={actionsPicker !== null}
-        onClose={() => setActionsPicker(null)}
+        onClose={() => { setActionsPicker(null); closeActionModal(); }}
         combatant={combatants.find(c => c.id === actionsPicker?.combatantId) ?? null}
         initialTab={actionsPicker?.tab ?? 'attacks'}
         spellLibrary={spells}
         combatLog={combatLog}
-        onUseAction={openActionModal}
+        selected={actionModal?.action ?? null}
+        onSelect={openActionModal}
+        onClearSelection={closeActionModal}
+        renderPanel={() => castWindow(true)}
       />
 
-{/* Action Execution Modal */}
-      <ActionExecutionModal
-        isOpen={actionModal !== null}
-        onClose={closeActionModal}
-        actor={actionModal?.actor ?? null}
-        action={actionModal?.action ?? null}
-        combatants={combatants}
-        spellData={actionModal?.action.category === 'spell' ? spells.find(s => s.name.toLowerCase() === actionModal.action.name.toLowerCase()) : undefined}
-        onApply={params => { handleActionApply(params); setActionsPicker(null); }}
-        monsters={monsters}
-        onPolymorph={(targetId, monster) => {
-          const target = combatants.find(c => c.id === targetId);
-          if (target) handlePolymorph(target, monster);
-        }}
-        sounds={sounds}
-        onTogglePlay={handleTogglePlay}
-        playingIds={activePlayingIds}
-        autoplayEnabled={preferences.sound.autoplayEnabled}
-        onAutoplayEnabledChange={(autoplayEnabled) => updatePreferences(current => ({ ...current, sound: { ...current.sound, autoplayEnabled } }))}
-      />
+      {/* Cast window for actions started outside the picker (the side panel's rows) */}
+      {actionsPicker === null && castWindow(false)}
 
       {/* What's New Modal */}
       <HelpModal isOpen={showHelp} onClose={() => setShowHelp(false)} />

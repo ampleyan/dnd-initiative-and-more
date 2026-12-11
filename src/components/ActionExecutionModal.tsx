@@ -13,6 +13,7 @@ import { PolymorphModal } from './PolymorphModal';
 import { CONDITIONS } from '../constants';
 import { clean5eTags } from '../lib/utils';
 import { extractDamageType, DAMAGE_TYPES_REGEX } from '../lib/damageTypes';
+import { detectTargetScope } from '../lib/targetScope';
 
 const CONDITION_IDS = CONDITIONS.map(c => c.id);
 
@@ -189,6 +190,8 @@ interface ActionExecutionModalProps {
   onTogglePlay?: (sound: Sound) => void;
   playingIds?: Set<string>;
   autoplayEnabled?: boolean;
+  /** Render only the contents (details, targets, effect, Apply) so a parent modal can host them. */
+  embedded?: boolean;
   onAutoplayEnabledChange?: (enabled: boolean) => void;
   onPolymorph?: (targetId: string, monster: MonsterTemplate) => void;
   onApply: (params: {
@@ -206,8 +209,10 @@ interface ActionExecutionModalProps {
 }
 
 export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
-  isOpen, onClose, actor, action, combatants, monsters = [], spellData, sounds = [], onTogglePlay, playingIds, autoplayEnabled = true, onAutoplayEnabledChange, onPolymorph, onApply,
+  isOpen, onClose, actor, action, combatants, monsters = [], spellData, sounds = [], onTogglePlay, playingIds, autoplayEnabled = true, embedded = false, onAutoplayEnabledChange, onPolymorph, onApply,
 }) => {
+  const [descOpen, setDescOpen] = useState(false);
+  const [showEveryone, setShowEveryone] = useState(false);
   const [selectedTargetIds, setSelectedTargetIds] = useState<Set<string>>(new Set());
   const [effect, setEffect] = useState<'damage' | 'heal'>('damage');
   const [amount, setAmount] = useState('');
@@ -256,6 +261,14 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
   const enemies = targets.filter(c => c.id !== actor?.id && !isSameSide(c));
   const allyIds = new Set(allies.map(c => c.id));
 
+  // Who this action is for, so the list can lead with the right people (and hide the rest).
+  const detectedScope = isPolymorph ? 'any' : detectTargetScope({ category: action?.category, range: spellData?.range, desc, hasDamage, hasHeal });
+  const scope = showEveryone ? 'any' : detectedScope;
+  const showSelfRow = scope !== 'enemies';
+  const showEnemyRows = scope === 'enemies' || scope === 'any';
+  const showAllyRows = scope === 'allies' || scope === 'any';
+  const scopeLabel = { self: 'Self only', allies: 'Friends only', enemies: 'Enemies only', any: '' }[detectedScope];
+
   useEffect(() => {
     if (!isOpen || !actor) return;
     setPolymorphMonster(null);
@@ -265,6 +278,18 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
     setAmountsPerTarget({});
     setCheckedConditions(new Set(autoConditions));
     setDurationRounds(detectedDurationRounds !== null ? String(detectedDurationRounds) : '');
+    setDescOpen(false);
+    setShowEveryone(false);
+    // Embedded: keep whoever is already ticked (still valid targets only) and never guess.
+    if (embedded) {
+      if (detectedScope === 'self') { setSelectedTargetIds(new Set([actor.id])); return; }
+      const allowed = (c: Combatant) =>
+        c.id === actor.id ? detectedScope !== 'enemies'
+        : isSameSide(c) ? detectedScope === 'allies' || detectedScope === 'any'
+        : detectedScope === 'enemies' || detectedScope === 'any';
+      setSelectedTargetIds(prev => new Set([...prev].filter(id => { const c = combatants.find(x => x.id === id); return !!c && allowed(c); })));
+      return;
+    }
     // Auto-select default group based on detection
     if (isSelf) {
       setSelectedTargetIds(new Set([actor.id]));
@@ -280,7 +305,7 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
     } else {
       setSelectedTargetIds(new Set());
     }
-  }, [isOpen, action, combatants]);
+  }, [isOpen, action, embedded ? actor?.id : combatants]);
 
   const toggleTarget = (id: string) => {
     if (!isMultiTarget) {
@@ -421,39 +446,8 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
 
   const selfTarget = targets.filter(c => c.id === actor.id);
 
-  return (
+  const detailsBody = (
     <>
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-          onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            className="w-full max-w-3xl max-h-[90vh] bg-[#0f1419] border border-white/10 rounded-2xl overflow-hidden shadow-2xl flex flex-col"
-          >
-            {/* ── Two-column body ── */}
-            <div className="flex flex-1 min-h-0">
-
-              {/* Left: action card + description */}
-              <div className="w-72 shrink-0 flex flex-col border-r border-white/5 bg-white/[0.02]">
-                <div className="px-5 pt-5 pb-4 border-b border-white/5 flex items-start gap-3">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[10px] uppercase font-bold text-outline tracking-widest truncate">{actor.name}</p>
-                    <h2 className="font-headline font-bold text-on-surface text-lg leading-tight">{name}</h2>
-                  </div>
-                  <button onClick={onClose} className="p-1.5 rounded-lg text-outline hover:text-on-surface hover:bg-white/5 transition-colors shrink-0 mt-0.5">
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-4">
                   {spellData && (
                     <>
                       <div className="grid grid-cols-2 gap-x-3 gap-y-2">
@@ -521,12 +515,10 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
                       dangerouslySetInnerHTML={{ __html: sanitizeHtml(action.description) }}
                     />
                   )}
-                </div>
-              </div>
-
-              {/* Right: targets + effect + apply */}
-              <div className="flex-1 flex flex-col min-w-0 p-5 gap-4 overflow-y-auto custom-scrollbar">
-
+    </>
+  );
+  const controlsBody = (
+    <>
                 {/* Targets */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
@@ -541,6 +533,9 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
                       }`}>
                         {multiattackCount ? `Up to ${multiattackCount} attacks` : isMultiTarget ? 'Area' : 'Single'}
                       </span>
+                      {scopeLabel && !showEveryone && (
+                        <span className="rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">{scopeLabel}</span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       {isMultiTarget && hasEffect && selectedTargetIds.size > 1 && (
@@ -577,7 +572,9 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
                       { key: 'enemies', label: 'Enemies', active: 'bg-error/20 border-error/40 text-error',            base: 'border-white/10 text-outline hover:border-error/30 hover:text-error',          always: false },
                       { key: 'allies',  label: 'Allies',  active: 'bg-sky-500/20 border-sky-500/40 text-sky-400',      base: 'border-white/10 text-outline hover:border-sky-500/30 hover:text-sky-400',     always: false },
                       { key: 'all',     label: 'All',     active: 'bg-amber-500/20 border-amber-500/40 text-amber-400',base: 'border-white/10 text-outline hover:border-amber-500/30 hover:text-amber-400', always: false },
-                    ] as const).filter(p => isMultiTarget || p.always).map(({ key, label, active, base }) => (
+                    ] as const).filter(p => scope !== 'self' && (isMultiTarget || p.always) && (
+                      p.key === 'self' ? showSelfRow : p.key === 'enemies' ? showEnemyRows : p.key === 'allies' ? showAllyRows : scope === 'any'
+                    )).map(({ key, label, active, base }) => (
                       <button
                         key={key}
                         onClick={() => quickSelect(key)}
@@ -593,9 +590,18 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
                     <p className="text-[11px] text-outline/50 italic text-center py-3">No valid targets</p>
                   ) : (
                     <div className="space-y-3">
-                      {renderGroup(selfTarget, 'Self', 'text-primary/60')}
-                      {renderGroup(enemies,    'Enemies', 'text-error/60')}
-                      {renderGroup(allies,     'Allies',  'text-sky-400/60')}
+                      {showSelfRow && renderGroup(selfTarget, 'Self', 'text-primary/60')}
+                      {showEnemyRows && renderGroup(enemies,    'Enemies', 'text-error/60')}
+                      {showAllyRows && renderGroup(allies,     'Allies',  'text-sky-400/60')}
+                      {detectedScope !== 'any' && (
+                        <button
+                          type="button"
+                          onClick={() => setShowEveryone(v => !v)}
+                          className="min-h-10 w-full rounded-lg text-xs font-bold text-on-surface-variant hover:text-on-surface"
+                        >
+                          {showEveryone ? `Only ${scopeLabel.toLowerCase().replace(' only', '')}` : 'Show everyone'}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -715,7 +721,7 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
                         <input
                           type="number"
                           min="0"
-                          autoFocus
+                          autoFocus={!embedded}
                           className="w-full bg-surface-container-high border-none rounded-xl px-4 py-3 text-2xl font-bold text-on-surface focus:ring-1 focus:ring-primary text-center"
                           placeholder="0"
                           value={amount}
@@ -727,6 +733,9 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
                   </>
                 )}
 
+    </>
+  );
+  const applyBtn = (
                 <button
                   onClick={handleApply}
                   disabled={!canApply}
@@ -734,6 +743,88 @@ export const ActionExecutionModal: React.FC<ActionExecutionModalProps> = ({
                 >
                   Apply
                 </button>
+  );
+  const polymorphModal = showPolymorphPicker && isPolymorph && (
+    <PolymorphModal
+      combatant={polymorphTarget}
+      monsters={monsters}
+      onConfirm={monster => { setPolymorphMonster(monster); setShowPolymorphPicker(false); }}
+      onClose={() => setShowPolymorphPicker(false)}
+    />
+  );
+
+  if (embedded) {
+    const count = selectedTargetIds.size;
+    const verb = action.category === 'spell' ? 'Cast' : 'Use';
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="shrink-0 border-b border-white/5 px-5 pb-3 pt-4">
+          <p className="truncate text-[10px] font-bold uppercase tracking-widest text-outline">{actor.name}</p>
+          <h2 className="font-headline text-xl font-bold leading-tight text-on-surface">{name}</h2>
+          <div className={`relative mt-2 space-y-3 overflow-hidden ${descOpen ? '' : 'max-h-36'}`}>
+            {detailsBody}
+            {!descOpen && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#0f1419] to-transparent" />}
+          </div>
+          <button type="button" onClick={() => setDescOpen(v => !v)} className="mt-1 min-h-8 text-xs font-bold text-primary">{descOpen ? 'Less' : 'More'}</button>
+        </div>
+        <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto p-5">{controlsBody}</div>
+        <div className="shrink-0 border-t border-white/5 p-4">
+          <button
+            onClick={handleApply}
+            disabled={!canApply}
+            className="min-h-14 w-full rounded-2xl bg-primary px-4 font-headline text-base font-bold text-on-primary transition-all hover:bg-primary/90 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {canApply ? `${verb} ${name} on ${count} target${count === 1 ? '' : 's'}` : 'Choose targets'}
+          </button>
+        </div>
+        {polymorphModal}
+      </div>
+    );
+  }
+
+  return (
+    <>
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 20 }}
+            className="w-full max-w-3xl max-h-[90vh] bg-[#0f1419] border border-white/10 rounded-2xl overflow-hidden shadow-2xl flex flex-col"
+          >
+            {/* ── Two-column body ── */}
+            <div className="flex flex-1 min-h-0">
+
+              {/* Left: action card + description */}
+              <div className="w-72 shrink-0 flex flex-col border-r border-white/5 bg-white/[0.02]">
+                <div className="px-5 pt-5 pb-4 border-b border-white/5 flex items-start gap-3">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[10px] uppercase font-bold text-outline tracking-widest truncate">{actor.name}</p>
+                    <h2 className="font-headline font-bold text-on-surface text-lg leading-tight">{name}</h2>
+                  </div>
+                  <button onClick={onClose} className="p-1.5 rounded-lg text-outline hover:text-on-surface hover:bg-white/5 transition-colors shrink-0 mt-0.5">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-4">
+                  {detailsBody}
+                </div>
+              </div>
+
+              {/* Right: targets + effect + apply */}
+              <div className="flex-1 flex flex-col min-w-0 p-5 gap-4 overflow-y-auto custom-scrollbar">
+
+                {controlsBody}
+
+                {applyBtn}
               </div>
             </div>
           </motion.div>
