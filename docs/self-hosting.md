@@ -6,7 +6,7 @@ Node.js or a copy of the source code. Your data stays in a folder you choose.
 ## 1. Requirements
 
 - **Windows or macOS:** [Docker Desktop](https://www.docker.com/products/docker-desktop/).
-- **Linux:** Docker Engine with the Compose plugin (`docker compose version` should print a version).
+- **Linux:** Docker Engine with the Compose plugin, version 2.24 or newer (`docker compose version`).
   Podman with `podman-compose` also works; replace `docker compose` with `podman-compose` below.
 
 The image runs on both x86-64 and ARM64 machines.
@@ -91,6 +91,7 @@ TRACKER_IMAGE=ghcr.io/ampleyan/dnd-initiative-and-more:1.14
 Back up by copying the `data/` and `uploads/` folders while the tracker is stopped
 (`docker compose stop`, copy, `docker compose start`). You can also export everything except
 uploaded files and passwords from the backup section in **Settings** and restore it on another install.
+The export includes integration settings such as Home Assistant and Hue tokens, so keep it private.
 
 ## Optional settings
 
