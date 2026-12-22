@@ -45,6 +45,14 @@ export function createBackupsRouter(db: any, dbAvailable: boolean, requireAdmin:
     res.json(buildBackup(db));
   });
 
+  router.post('/backups/validate', requireAdmin, (req, res) => {
+    if (!dbAvailable) return res.status(503).json({ error: 'DB not available' });
+    const errors = validateBackup(db, req.body);
+    if (errors.length) return res.status(400).json({ error: errors[0], details: errors });
+    const counts = Object.fromEntries(TABLES.map(table => [table, req.body.tables[table].length]));
+    res.json({ counts });
+  });
+
   router.post('/backups/import', requireAdmin, (req, res) => {
     if (!dbAvailable) return res.status(503).json({ error: 'DB not available' });
     const errors = validateBackup(db, req.body);

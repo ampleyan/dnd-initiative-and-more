@@ -117,7 +117,9 @@ export function useMonsterActions(params: MonsterActionsParams) {
     }
   };
 
-  const handleImportMonsters = async (newMonsters: MonsterTemplate[]) => {
+  const handleImportMonsters = async (newMonsters: MonsterTemplate[], stayOnPage = false) => {
+    if (!isDbAvailable) throw new Error('The database is unavailable.');
+    await Promise.all(newMonsters.map(monster => api.monsters.create(monster)));
     setMonsters(prev => {
       const result = [...prev];
       for (const incoming of newMonsters) {
@@ -140,15 +142,7 @@ export function useMonsterActions(params: MonsterActionsParams) {
       return result;
     });
 
-    if (isDbAvailable) {
-      try {
-        await Promise.all(newMonsters.map(m => api.monsters.create(m)));
-      } catch (e) {
-        console.error('Failed to save imported monsters to DB', e);
-      }
-    }
-
-    navigate('/monsters');
+    if (!stayOnPage) navigate('/monsters');
   };
 
   return {

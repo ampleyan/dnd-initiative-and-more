@@ -65,7 +65,7 @@ export const FileDropZone = React.memo<FileDropZoneProps>(({ onEntitiesParsed })
         <span>
           <span className="block text-sm font-bold">Choose or drop a JSON file</span>
           <span className="text-xs text-on-surface-variant">
-            {isJournalFile ? 'Foundry VTT journal export' : 'Improved Initiative or supported 5etools JSON'}
+            {isJournalFile ? 'Foundry VTT journal export' : 'Character JSON, Improved Initiative, or supported 5etools files'}
           </span>
         </span>
       </label>

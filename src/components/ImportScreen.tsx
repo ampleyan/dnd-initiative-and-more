@@ -1,13 +1,11 @@
+import { useSearchParams } from 'react-router-dom';
 import React, { useState, useCallback } from 'react';
 import {
   Link as LinkIcon,
   RefreshCw,
-  UploadCloud,
-  BookOpen,
   ArrowRight,
   ChevronDown,
   ChevronLeft,
-  Swords,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { MonsterTemplate, Spell, Player, Encounter, ClassFeature, ParsedEncounter } from '../types';
@@ -19,9 +17,9 @@ import { DndBeyondImport, FileDropZone, EntitySelector, FoundryImport, processJs
 import { api } from '../api/client';
 
 interface ImportScreenProps {
-  onImportMonsters: (monsters: MonsterTemplate[]) => void;
-  onImportSpells: (spells: Spell[]) => void;
-  onImportEncounters: (encounters: Encounter[]) => void;
+  onImportMonsters: (monsters: MonsterTemplate[], stayOnPage?: boolean) => void | Promise<void>;
+  onImportSpells: (spells: Spell[], stayOnPage?: boolean) => void | Promise<void>;
+  onImportEncounters: (encounters: Encounter[], stayOnPage?: boolean) => void | Promise<void>;
   onCancel?: () => void;
   players: Player[];
   onImportPlayer: (dndBeyondId: string, cobaltSession?: string) => Promise<any>;
@@ -31,12 +29,11 @@ interface ImportScreenProps {
   monsters: MonsterTemplate[];
   spells?: Spell[];
   classFeatures: ClassFeature[];
-  onImportEncountersFromAdventure: (encounters: Encounter[]) => void;
+  onImportEncountersFromAdventure: (encounters: Encounter[]) => void | Promise<void>;
   onImportCampaign?: (input: CampaignImportInput) => Promise<void>;
-  onImportAdventureAsCampaign?: (name: string, description: string, chapters: Array<{ name: string; encounters: Encounter[] }>) => Promise<void>;
-  onImportClassFeatures?: (features: ClassFeature[]) => void;
+  onImportClassFeatures?: (features: ClassFeature[]) => void | Promise<void>;
   existingEncounters?: Encounter[];
-  onImportScene?: (scene: { name: string; backgroundImg: string }) => void;
+  onImportScene?: (scene: { name: string; backgroundImg: string }) => void | Promise<void>;
   currentEncounterId?: string | null;
 }
 
@@ -66,17 +63,26 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
   spells,
   classFeatures,
   onImportEncountersFromAdventure,
-  onImportAdventureAsCampaign,
   onImportCampaign,
   onImportClassFeatures,
   existingEncounters = [],
   onImportScene,
   currentEncounterId,
 }) => {
-  const [selectedSource, setSelectedSource] = useState<string>('dndbeyond');
+  const [params] = useSearchParams();
+  const [intent, setIntent] = useState(params.get('type') || '');
+  const [selectedSource, setSelectedSource] = useState(params.get('source') || '');
+  const sourceChoices = [
+    { id: 'dndbeyond', label: 'D&D Beyond', intents: ['campaign', 'characters'] },
+    { id: 'adventure', label: 'Adventure or journal', intents: ['campaign', 'encounters'] },
+    { id: 'json', label: 'Local JSON file', intents: ['campaign', 'characters', 'library', 'encounters'] },
+    { id: 'foundry', label: 'Foundry VTT', intents: ['campaign', 'characters', 'library', 'encounters'] },
+    { id: 'url', label: 'Library URL', intents: ['library'] },
+  ];
   const [suggestedCampaignName, setSuggestedCampaignName] = useState('');
   const [mappedEntities, setMappedEntities] = useState<MappedEntity[]>([]);
-  const [urlSectionExpanded, setUrlSectionExpanded] = useState(false);
+  const [urlSectionExpanded, setUrlSectionExpanded] = useState(true);
+  const [urlError, setUrlError] = useState('');
   const [urlInput, setUrlInput] = useState('');
   const [selectedUrls, setSelectedUrls] = useState<Set<string>>(new Set());
   const [fetchingUrls, setFetchingUrls] = useState<Set<string>>(new Set());
@@ -115,7 +121,7 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
       const entities = await processJson(json as Parameters<typeof processJson>[0]);
       addEntities(entities);
     } catch (err) {
-      console.error('Failed to fetch from URL', url, err);
+      setUrlError(err instanceof Error ? err.message : 'Could not load the source URL.');
     } finally {
       setFetchingUrls(prev => { const n = new Set(prev); n.delete(url); return n; });
     }
@@ -129,23 +135,31 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
     }
     if (urlsToFetch.length === 0) return;
     
+    setUrlError('');
     setIsFetchingUrl(true);
     await Promise.all(urlsToFetch.map(fetchSingleUrl));
     setSelectedUrls(new Set());
     setIsFetchingUrl(false);
   };
 
-  const handleImport = useCallback(async (importedMonsters: MonsterTemplate[], spells: Spell[], encounters: Encounter[], features: ClassFeature[], importedPlayers: Player[]) => {
-    if (importedMonsters.length > 0) onImportMonsters(importedMonsters);
-    if (spells.length > 0) onImportSpells(spells);
-    if (encounters.length > 0) onImportEncounters(encounters);
-    if (features.length > 0) onImportClassFeatures?.(features);
-    await Promise.all(importedPlayers.map(player => {
-      if (player.dndBeyondId?.startsWith('foundry:')) return onCreatePlayer?.(player);
-      if (!player.dndBeyondId) return Promise.resolve();
-      return onImportPlayer(player.dndBeyondId, (player as Player & { importCobaltSession?: string }).importCobaltSession);
-    }));
-    setMappedEntities([]);
+  const handleImportEntity = useCallback(async (entity: MappedEntity) => {
+    switch (entity.type) {
+      case 'Monster': return onImportMonsters([entity.data as MonsterTemplate], true);
+      case 'Spell': return onImportSpells([entity.data as Spell], true);
+      case 'Encounter': return onImportEncounters([entity.data as Encounter], true);
+      case 'Feature':
+        if (!onImportClassFeatures) throw new Error('Class feature import is unavailable.');
+        return onImportClassFeatures([entity.data as ClassFeature]);
+      case 'Player': {
+        const { importCobaltSession, ...player } = entity.data as Player & { importCobaltSession?: string };
+        if (entity.format === 'D&D Beyond' && player.dndBeyondId) {
+          return onImportPlayer(player.dndBeyondId, importCobaltSession).then(() => undefined);
+        }
+        if (!onCreatePlayer) throw new Error('Character import is unavailable.');
+        return onCreatePlayer(player).then(() => undefined);
+      }
+      default: throw new Error('Unsupported import item.');
+    }
   }, [onImportMonsters, onImportSpells, onImportEncounters, onImportClassFeatures, onCreatePlayer, onImportPlayer]);
 
   return (
@@ -165,124 +179,48 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
 
         </div>
 
-        {/* ── Source cards ────────────────────────────────────────────── */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {/* D&D Beyond */}
-          <button
-            onClick={() => setSelectedSource('dndbeyond')}
-            className={cn(
-              "group relative flex flex-col items-start gap-3 p-5 rounded-2xl text-left transition-all",
-              selectedSource === 'dndbeyond'
-                ? "bg-primary/15 ring-1 ring-primary/50 shadow-[0_0_32px_0_rgba(255,135,189,0.08)]"
-                : "bg-surface-container-low hover:bg-surface-container-high"
-            )}
-          >
-            <div className={cn(
-              "w-10 h-10 rounded-xl flex items-center justify-center transition-all",
-              selectedSource === 'dndbeyond' ? "bg-primary/20 text-primary" : "bg-white/5 text-outline group-hover:text-on-surface"
-            )}>
-              <RefreshCw className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="font-headline font-bold text-sm text-on-surface">D&D Beyond</p>
-              <p className="text-[11px] text-outline mt-0.5">Characters &amp; campaigns</p>
-            </div>
-            {selectedSource === 'dndbeyond' && (
-              <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-primary rounded-full" />
-            )}
-          </button>
-
-          {/* 5etools Adventure */}
-          <button
-            onClick={() => setSelectedSource('adventure')}
-            className={cn(
-              "group relative flex flex-col items-start gap-3 p-5 rounded-2xl text-left transition-all",
-              selectedSource === 'adventure'
-                ? "bg-primary/15 ring-1 ring-primary/50 shadow-[0_0_32px_0_rgba(255,135,189,0.08)]"
-                : "bg-surface-container-low hover:bg-surface-container-high"
-            )}
-          >
-            <div className={cn(
-              "w-10 h-10 rounded-xl flex items-center justify-center transition-all",
-              selectedSource === 'adventure' ? "bg-primary/20 text-primary" : "bg-white/5 text-outline group-hover:text-on-surface"
-            )}>
-              <BookOpen className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="font-headline font-bold text-sm text-on-surface">5etools Adventure</p>
-              <p className="text-[11px] text-outline mt-0.5">Encounters, monsters &amp; NPCs</p>
-            </div>
-            {selectedSource === 'adventure' && (
-              <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-primary rounded-full" />
-            )}
-          </button>
-
-          {/* Local File */}
-          <button
-            onClick={() => setSelectedSource('json')}
-            className={cn(
-              "group relative flex flex-col items-start gap-3 p-5 rounded-2xl text-left transition-all",
-              selectedSource === 'json'
-                ? "bg-primary/15 ring-1 ring-primary/50 shadow-[0_0_32px_0_rgba(255,135,189,0.08)]"
-                : "bg-surface-container-low hover:bg-surface-container-high"
-            )}
-          >
-            <div className={cn(
-              "w-10 h-10 rounded-xl flex items-center justify-center transition-all",
-              selectedSource === 'json' ? "bg-primary/20 text-primary" : "bg-white/5 text-outline group-hover:text-on-surface"
-            )}>
-              <UploadCloud className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="font-headline font-bold text-sm text-on-surface">Local File</p>
-              <p className="text-[11px] text-outline mt-0.5">5etools / Foundry JSON</p>
-            </div>
-            {selectedSource === 'json' && (
-              <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-primary rounded-full" />
-            )}
-          </button>
-
-          {/* Foundry VTT */}
-          <button
-            onClick={() => setSelectedSource('foundry')}
-            className={cn(
-              "group relative flex flex-col items-start gap-3 p-5 rounded-2xl text-left transition-all",
-              selectedSource === 'foundry'
-                ? "bg-primary/15 ring-1 ring-primary/50 shadow-[0_0_32px_0_rgba(255,135,189,0.08)]"
-                : "bg-surface-container-low hover:bg-surface-container-high"
-            )}
-          >
-            <div className={cn(
-              "w-10 h-10 rounded-xl flex items-center justify-center transition-all",
-              selectedSource === 'foundry' ? "bg-primary/20 text-primary" : "bg-white/5 text-outline group-hover:text-on-surface"
-            )}>
-              <Swords className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="font-headline font-bold text-sm text-on-surface">Foundry VTT</p>
-              <p className="text-[11px] text-outline mt-0.5">World actors &amp; packs</p>
-            </div>
-            {selectedSource === 'foundry' && (
-              <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-primary rounded-full" />
-            )}
-          </button>
+        <div className="space-y-3">
+          <label className="block text-sm font-semibold">What are you importing?
+            <select className="mt-1 block min-h-11 w-full rounded-lg border border-outline-variant bg-surface-container px-3 text-on-surface sm:max-w-sm"
+              value={intent} onChange={event => {
+                setIntent(event.target.value);
+                setSelectedSource('');
+              }}>
+              <option value="">All import types</option>
+              <option value="campaign">Campaign</option>
+              <option value="characters">Characters</option>
+              <option value="library">Monsters, spells and class features</option>
+              <option value="encounters">Encounters</option>
+            </select>
+          </label>
+          <div className="flex flex-wrap gap-2" aria-label="Import source" role="group">
+            {sourceChoices.filter(source => !intent || source.intents.includes(intent)).map(source => (
+              <button type="button" key={source.id} aria-pressed={selectedSource === source.id} onClick={() => setSelectedSource(source.id)}
+                className={cn('min-h-11 rounded-lg border px-3 text-sm font-semibold',
+                  selectedSource === source.id ? 'border-primary text-primary' : 'border-outline-variant text-on-surface hover:bg-surface-container-high')}>
+                {source.label}
+              </button>
+            ))}
+          </div>
+          {!selectedSource && <p className="text-sm text-on-surface-variant">Choose a source to get started.</p>}
         </div>
 
-        {/* Tab content */}
         {selectedSource === 'adventure' && (
           <AdventureImportModal
+            preferCampaign={intent === 'campaign'}
             inline
             isOpen={true}
-            onClose={() => setSelectedSource('dndbeyond')}
+            onClose={() => setSelectedSource('')}
             monsters={monsters}
             onImport={onImportEncountersFromAdventure}
-            onImportAsCampaign={onImportAdventureAsCampaign}
+            onImportAsCampaign={onImportCampaign}
             existingEncounters={existingEncounters}
           />
         )}
 
         {selectedSource === 'dndbeyond' && (
           <DndBeyondImport
+            intent={intent === 'campaign' || intent === 'characters' ? intent : undefined}
             players={players}
             onStageEntities={addEntities}
             onUpdatePlayer={onUpdatePlayer}
@@ -304,6 +242,7 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
         )}
 
         {/* ── Advanced: URL import (collapsed) ─────────────────────── */}
+        {selectedSource === 'url' && <>
         <div className="rounded-2xl overflow-hidden bg-surface-container-low">
           <button
             onClick={() => setUrlSectionExpanded(v => !v)}
@@ -374,6 +313,9 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
           )}
         </div>
 
+        {urlError && <p role="alert" className="text-sm text-error">{urlError}</p>}
+        </>}
+
         {mappedEntities.length > 0 && (
           <EntitySelector
             entities={mappedEntities}
@@ -382,7 +324,8 @@ export const ImportScreen: React.FC<ImportScreenProps> = ({
             classFeatures={classFeatures}
             existingEncounters={existingEncounters}
             players={players}
-            onImport={handleImport}
+            onImportEntity={handleImportEntity}
+            preferCampaign={intent === 'campaign'}
             suggestedCampaignName={suggestedCampaignName}
             onImportCampaign={onImportCampaign}
             onClear={() => { setMappedEntities([]); setSuggestedCampaignName(''); }}

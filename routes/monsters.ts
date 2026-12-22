@@ -235,18 +235,20 @@ export function createMonstersRouter(db: any, dbAvailable: boolean, requireAdmin
   router.post('/db/reset', requireAdmin, (req, res) => {
     if (!dbAvailable) return res.status(503).json({ success: false });
     try {
-      db.exec(`
+      db.transaction(() => db.exec(`
+        DELETE FROM foundry_hp_sync;
+        DELETE FROM foundry_actor_sync;
         DELETE FROM combatants;
         DELETE FROM encounters;
         DELETE FROM monsters;
         DELETE FROM spells;
         DELETE FROM players;
         DELETE FROM sounds;
-        DELETE FROM campaigns;
         DELETE FROM sessions;
+        DELETE FROM campaigns;
         DELETE FROM class_features;
         DELETE FROM folder_settings;
-      `);
+      `))();
       res.json({ success: true });
     } catch (e: any) {
       res.status(500).json({ success: false, error: e.message });

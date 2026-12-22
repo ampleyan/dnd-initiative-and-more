@@ -28,6 +28,14 @@ export function matchCreatures(
   const index = library.map(m => ({ id: m.id, name: m.name, norm: normalize(m.name) }));
 
   return creatures.map(c => {
+    if (c.strictMatch) {
+      const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+      const matches = library.filter(monster => nameKey(monster.name) === nameKey(c.rawName)
+        && (!c.source || nameKey(monster.source ?? '') === nameKey(c.source)));
+      const [match] = matches;
+      return matches.length === 1 ? { ...c, matchedId: match.id, matchedName: match.name } : c;
+    }
+
     const norm = normalize(c.rawName);
 
     const exact = index.find(m => m.norm === norm);

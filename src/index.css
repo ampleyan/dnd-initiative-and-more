@@ -33,6 +33,23 @@
 }
 
 @layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  html.theme-light {
+    color-scheme: light;
+  }
+
+  /* Native menus do not consistently inherit a select's background. */
+  select :where(option, optgroup) {
+    background-color: var(--color-surface-container);
+    color: var(--color-on-surface);
+  }
+
+  select option:disabled {
+    color: var(--color-on-surface-variant);
+  }
 
   body {
     @apply bg-background text-on-background font-body antialiased;

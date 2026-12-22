@@ -1,26 +1,33 @@
 import type { Combatant, Encounter, MonsterTemplate, ParsedEncounter } from '../types';
 
+export function importedCreatureKey(creature: ParsedEncounter['creatures'][number]): string {
+  return creature.strictMatch ? `${creature.rawName}|${creature.source ?? ''}` : creature.rawName;
+}
+
 export function buildEncounterFromParsed(
   parsed: ParsedEncounter,
   monsters: MonsterTemplate[],
   overrides: Record<string, string> = {},
   roleOverrides: Record<string, 'combatant' | 'npc' | 'uncertain'> = {},
+  countOverrides: Record<string, number> = {},
 ): Encounter {
   const combatants: Combatant[] = [];
 
   for (const creature of parsed.creatures) {
     // Skip creatures marked as NPC
-    const effectiveRole = roleOverrides[creature.rawName] ?? creature.role ?? 'uncertain';
-    if (effectiveRole === 'npc') continue;
+    const key = importedCreatureKey(creature);
+    const effectiveRole = roleOverrides[key] ?? creature.role ?? 'uncertain';
+    if (effectiveRole === 'npc' || (creature.strictMatch && effectiveRole !== 'combatant')) continue;
 
-    const matchedId = overrides[creature.rawName] ?? creature.matchedId;
+    const matchedId = overrides[key] ?? creature.matchedId;
     if (!matchedId) continue;
 
     const monster = monsters.find(m => m.id === matchedId);
     if (!monster) continue;
 
     const now = Date.now();
-    for (let i = 0; i < creature.count; i++) {
+    const count = countOverrides[key] ?? creature.count;
+    for (let i = 0; i < count; i++) {
       combatants.push({
         id: `${matchedId}-${now}-${Math.random().toString(36).slice(2)}`,
         name: monster.name,

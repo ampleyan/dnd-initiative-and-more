@@ -151,11 +151,17 @@ describe('POST /api/auth/logout', () => {
 
 // ── Security: /api/db/reset requires admin (BUG-2 regression) ────────────────
 describe('POST /api/db/reset — security', () => {
-  it('succeeds for authenticated admin', async () => {
+  it('clears a populated database for an admin and preserves accounts', async () => {
     const agent = await loginAdmin();
-    const res = await agent.post('/api/db/reset');
-    expect(res.status).toBe(200);
-    expect(res.body.success).toBe(true);
+    await agent.post('/api/campaigns').send({ id: 'reset-campaign', name: 'Reset fixture' }).expect(201);
+    await agent.post('/api/campaigns/reset-campaign/sessions').send({ id: 'reset-session', name: 'Reset session' }).expect(201);
+    await agent.post('/api/encounters').send({ id: 'reset-encounter', sessionId: 'reset-session', name: 'Reset fight' }).expect(201);
+    await agent.post('/api/players').send({ name: 'Reset character', campaignId: 'reset-campaign' }).expect(200);
+    await agent.post('/api/db/reset').expect(200, { success: true });
+    expect((await agent.get('/api/campaigns').expect(200)).body).toEqual([]);
+    expect((await agent.get('/api/encounters').expect(200)).body).toEqual([]);
+    expect((await agent.get('/api/players').expect(200)).body).toEqual([]);
+    await loginAdmin();
   });
 });
 
@@ -326,11 +332,27 @@ describe('Campaign grouping', () => {
       expect.objectContaining({ id: player.body.id, campaignId: first }),
     ]));
 
-    await agent.delete(`/api/campaigns/${second}`).expect(200);
-    expect((await agent.get('/api/encounters/group-existing').expect(200)).body.campaignId).toBeNull();
-    expect((await agent.get('/api/players').expect(200)).body).toContainEqual(
-      expect.objectContaining({ id: originalPlayer.body.id, campaignId: null }),
-    );
+    await agent.post(`/api/campaigns/${second}/sessions`).send({ id: 'cascade-session', name: 'Cascade session' }).expect(201);
+    await agent.put('/api/encounters/group-existing').send({ sessionId: 'cascade-session' }).expect(200);
+    await agent.post('/api/encounters').send({ id: 'group-keep', name: 'Outside campaign', campaignId: first }).expect(201);
+    const combatant = { name: 'Existing character', type: 'player', initiative: 12, hp: { current: 8, max: 10 },
+      ac: 14, speed: '30 ft.', subtitle: '', avatar: '', playerId: originalPlayer.body.id };
+    await agent.post('/api/combatants').send({ ...combatant, id: 'cascade-combatant', encounterId: 'group-existing' }).expect(201);
+    await agent.post('/api/combatants').send({ ...combatant, id: 'outside-snapshot', encounterId: 'group-keep' }).expect(201);
+
+    const deleted = await agent.delete(`/api/campaigns/${second}/contents`).expect(200);
+    expect(deleted.body.deletedEncounterIds).toEqual(expect.arrayContaining(['group-existing', 'group-new']));
+    expect(deleted.body.deletedSessionIds).toEqual(['cascade-session']);
+    expect(deleted.body.deletedPlayerIds).toEqual([originalPlayer.body.id]);
+    await agent.get('/api/encounters/group-existing').expect(404);
+    await agent.get('/api/encounters/group-new').expect(404);
+    expect((await agent.get('/api/encounters/group-existing/combatants').expect(200)).body).toEqual([]);
+    expect((await agent.get('/api/encounters/group-keep/combatants').expect(200)).body).toEqual([
+      expect.objectContaining({ id: 'outside-snapshot', name: 'Existing character', playerId: null }),
+    ]);
+    const remaining = (await agent.get('/api/players').expect(200)).body;
+    expect(remaining).not.toContainEqual(expect.objectContaining({ id: originalPlayer.body.id }));
+    expect(remaining).toContainEqual(expect.objectContaining({ id: player.body.id, campaignId: first }));
   });
 });
 
@@ -341,13 +363,21 @@ describe('Campaign imports', () => {
     const foe = { id: 'foreign-foe', name: 'Imported creature', type: 'monster', initiative: 4, hp: { current: 8, max: 8 } };
     const input = {
       name: 'Imported adventure',
-      chapters: [{ name: 'Palace', encounters: [
+      description: 'Campaign overview',
+      mapImage: 'https://example.com/campaign-map.webp',
+      chapters: [{ name: 'Palace', notes: 'Chapter overview', encounters: [
         { id: 'foreign-vault', name: 'Vault', description: 'A locked vault.', combatants: [foe] },
         { id: 'foreign-hall', name: 'Hall', combatants: [foe] },
       ] }],
       players: [hero],
     };
     const result = await agent.post('/api/campaigns/import').send(input).expect(201);
+    expect((await agent.get('/api/campaigns').expect(200)).body).toContainEqual(
+      expect.objectContaining({ id: result.body.id, description: input.description, mapImage: input.mapImage }),
+    );
+    expect((await agent.get(`/api/campaigns/${result.body.id}/sessions`).expect(200)).body).toEqual([
+      expect.objectContaining({ name: 'Palace', notes: 'Chapter overview' }),
+    ]);
     const encounters = (await agent.get('/api/encounters').expect(200)).body
       .filter((encounter: any) => encounter.campaignId === result.body.id);
     expect(encounters).toHaveLength(2);
@@ -361,6 +391,15 @@ describe('Campaign imports', () => {
     expect((await agent.get('/api/players').expect(200)).body).toContainEqual(
       expect.objectContaining({ name: hero.name, campaignId: result.body.id }),
     );
+  });
+
+  it('can import chapter notes without encounters', async () => {
+    const agent = await loginAdmin();
+    const chapters = [{ name: 'Opening chapter', notes: 'Read this before play.', encounters: [] }];
+    const { body: campaign } = await agent.post('/api/campaigns/import').send({ name: 'Lore only', chapters }).expect(201);
+    expect((await agent.get(`/api/campaigns/${campaign.id}/sessions`).expect(200)).body).toEqual([
+      expect.objectContaining({ name: chapters[0].name, notes: chapters[0].notes }),
+    ]);
   });
 
   it('reads campaign metadata and reports unreadable D&D Beyond characters', async () => {
@@ -391,6 +430,33 @@ describe('Campaign imports', () => {
         .toEqual([{ index: 0, name: 'Palace', chapterNum: 1, type: 'chapter' }]);
       expect((await agent.get('/api/adventures/5etools/chapter?id=wbtw&chapterIndex=0').expect(200)).body.name)
         .toBe('Palace');
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it('uses the adventure introduction and distinguishes regional and player maps', async () => {
+    const agent = await loginAdmin();
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ adventure: [{ id: 'CoS', name: 'Curse of Strahd' }] }))
+      .mockResolvedValueOnce(Response.json({ data: [
+        { name: 'Foreword', entries: ['Foreword text.'] },
+        { name: 'Introduction', entries: ['Introduction text.'] },
+        { name: 'The Lands of Barovia', entries: [{ entries: [
+          { type: 'image', imageType: 'map', title: 'Map 2.1: Barovia', href: { type: 'internal', path: 'adventure/CoS/dm.webp' } },
+          { type: 'image', imageType: 'mapPlayer', title: 'Player Version', href: { type: 'internal', path: 'adventure/CoS/player.webp' } },
+          { type: 'image', title: 'Illustration', href: { type: 'internal', path: 'adventure/CoS/illustration.webp' } },
+        ] }] },
+      ] }));
+    try {
+      expect((await agent.get('/api/adventures/5etools/meta?id=cos').expect(200)).body).toMatchObject({
+        summary: 'Introduction text.',
+        mapImage: 'https://5e.tools/img/adventure/CoS/dm.webp',
+        maps: [
+          { name: 'Map 2.1: Barovia', url: 'https://5e.tools/img/adventure/CoS/dm.webp' },
+          { name: 'Map 2.1: Barovia (Player version)', url: 'https://5e.tools/img/adventure/CoS/player.webp' },
+        ],
+      });
     } finally {
       fetch.mockRestore();
     }
@@ -872,5 +938,78 @@ describe('Encounter wave trigger metadata', () => {
     expect(reveal.body.success).toBe(true);
     const after = await agent.get(`/api/encounters/${id}/combatants`);
     expect(after.body.find((c: any) => c.id === 'cb-gate').hidden).toBe(false);
+  });
+});
+
+describe('Live encounter editing', () => {
+  it('applies roster edits atomically while preserving the active turn and newer combat state', async () => {
+    const agent = await loginAdmin();
+    const id = 'live-draft-test';
+    const url = `/api/encounters/${id}`;
+    const createCombatant = (suffix: string, initiative: number, extra: Record<string, unknown> = {}) => ({
+      id: `${id}-${suffix}`, encounterId: id, name: suffix, initiative, type: 'monster',
+      hp: { current: 12, max: 12 }, ac: 13, speed: '30 ft.', subtitle: '', avatar: '', ...extra,
+    });
+    const guard = createCombatant('guard', 15, { isCurrentTurn: true, hidden: true, waveId: 'ambush' });
+    const wolf = createCombatant('wolf', 10);
+    expect((await agent.post('/api/encounters').send({ id, name: 'Barovia', currentRound: 3, isEncounterActive: true })).status).toBe(201);
+    for (const combatant of [guard, wolf]) {
+      expect((await agent.post('/api/combatants').send(combatant)).status).toBe(201);
+    }
+    const original = (await agent.get(url + '/combatants')).body;
+    const originalGuard = original.find((combatant: { id: string }) => combatant.id === guard.id);
+    expect((await agent.put(`/api/combatants/${guard.id}`).send({
+      ...originalGuard, hp: { current: 7, max: 12 }, conditions: ['poisoned'],
+    })).status).toBe(200);
+
+    const draft = {
+      original,
+      roster: [{ ...originalGuard, ac: 16 }, createCombatant('reinforcement', 20)],
+      settings: { name: 'Barovia ambush' },
+    };
+    expect((await agent.put(url + '/live-draft').send(draft)).status).toBe(200);
+    const encounter = (await agent.get(url)).body;
+    expect(encounter).toMatchObject({ name: 'Barovia ambush', currentRound: 3, currentTurnIndex: 1, isEncounterActive: true });
+    const persisted = (await agent.get(url + '/combatants')).body;
+    expect(persisted).toHaveLength(2);
+    expect(persisted).toContainEqual(expect.objectContaining({
+      id: guard.id, ac: 16, hp: { current: 7, max: 12 }, conditions: ['poisoned'],
+      isCurrentTurn: true, waveId: 'ambush',
+    }));
+    expect(persisted).toContainEqual(expect.objectContaining({ name: 'reinforcement', initiative: 20 }));
+
+    const rejected = await agent.put(url + '/live-draft').send({
+      original: persisted, roster: persisted.filter((combatant: { id: string }) => combatant.id !== guard.id),
+      settings: { name: 'Discard this change' },
+    });
+    expect(rejected.status).toBe(409);
+    expect((await agent.get(url)).body.name).toBe('Barovia ambush');
+    expect((await agent.get(url + '/combatants')).body).toHaveLength(2);
+  });
+});
+
+describe('Encounter preparation saves', () => {
+  it('saves budget, variants and roster together and preserves the previous encounter on failure', async () => {
+    const agent = await loginAdmin();
+    const id = 'prep-atomic-test';
+    const url = `/api/encounters/${id}`;
+    const wolf = {
+      id: 'prep-atomic-wolf', name: 'Wolf', type: 'monster', initiative: 0,
+      hp: { current: 11, max: 11 }, ac: 13, speed: '40 ft.', avatar: '', subtitle: '',
+    };
+    const budget = { partySize: 1, partyLevels: [4], targetDifficulty: 'hard' };
+    const variants = [{ id: 'tougher', name: 'Reinforcements', combatants: [wolf], createdAt: '2026-01-01' }];
+    expect((await agent.post('/api/encounters').send({ id, name: 'Road', budget, variants, combatants: [wolf] })).status).toBe(201);
+    expect((await agent.get(url)).body).toMatchObject({ name: 'Road', budget, variants });
+    expect((await agent.get(url + '/combatants')).body).toMatchObject([wolf]);
+
+    const invalid = await agent.put(url).send({
+      name: 'Must not be saved',
+      variants: [],
+      combatants: [wolf, { ...wolf, id: 'prep-invalid-row', name: null }],
+    });
+    expect(invalid.status).toBe(409);
+    expect((await agent.get(url)).body).toMatchObject({ name: 'Road', budget, variants });
+    expect((await agent.get(url + '/combatants')).body).toMatchObject([wolf]);
   });
 });

@@ -347,6 +347,21 @@ export async function processJson(json: any): Promise<MappedEntity[]> {
   const newEntities: MappedEntity[] = [];
   if (!json || typeof json !== 'object') return newEntities;
 
+  // Ordinary character files are selective imports. Whole-app backups use Settings.
+  const characterEntries = Array.isArray(json.players) ? json.players : Array.isArray(json.characters) ? json.characters : [];
+  for (const player of characterEntries) {
+    if (!player || typeof player.name !== 'string' || !player.name.trim()
+      || !Number.isInteger(player.hp_max) || !Number.isFinite(player.ac) || !player.stats || typeof player.stats !== 'object') continue;
+    newEntities.push({
+      id: `player-${Math.random().toString(36).slice(2)}`,
+      name: player.name,
+      type: 'Player',
+      format: 'Local JSON',
+      status: 'detected',
+      data: player,
+    });
+  }
+
   // Detect Improved Initiative backup format
   const iiCreatureKeys = Object.keys(json).filter(k => k.startsWith('Creatures.'));
   if (iiCreatureKeys.length > 0 || 'ImprovedInitiative.SavedEncounters' in json) {

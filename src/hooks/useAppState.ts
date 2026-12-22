@@ -485,6 +485,7 @@ export function useAppState() {
     combatants, setCombatants,
     playersRef,
     navigate,
+    showError,
   });
 
   const campaignActions = useCampaignActions({

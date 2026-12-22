@@ -1,3 +1,4 @@
+import type { LiveEncounterDraft } from '../lib/liveEncounterDraft';
 /**
  * Typed API client — all fetch calls go through here.
  * Every method throws an ApiError on non-OK responses so callers can
@@ -99,6 +100,8 @@ export const encounters = {
 // ── Combatants ────────────────────────────────────────────────────────────────
 
 export const combatants = {
+  applyLiveDraft: (encounterId: string, draft: LiveEncounterDraft) =>
+    put<{ roster: Combatant[]; currentTurnIndex: number }>(`/api/encounters/${encounterId}/live-draft`, draft),
   list:   (encounterId: string) => get<Combatant[]>(`/api/encounters/${encounterId}/combatants`),
   listForPlayer: (encounterId: string) => get<Combatant[]>(`/api/encounters/${encounterId}/player-combatants`),
   create: (data: Partial<Combatant>) => post<Combatant>('/api/combatants', data),
@@ -184,7 +187,9 @@ export const campaigns = {
   list:   () => get<Campaign[]>('/api/campaigns'),
   create: (data: Partial<Campaign>) => post<Campaign>('/api/campaigns', data),
   update: (id: string, data: Partial<Campaign>) => put<Campaign>(`/api/campaigns/${id}`, data),
-  delete: (id: string) => del<{ success: boolean }>(`/api/campaigns/${id}`),
+  delete: (id: string) => del<{
+    success: boolean; deletedEncounterIds: string[]; deletedPlayerIds: string[]; deletedSessionIds: string[];
+  }>(`/api/campaigns/${id}/contents`),
 };
 
 export const sessions = {
@@ -217,6 +222,7 @@ export const db = {
     if (!res.ok) throw new ApiError(res.status, 'Backup export failed');
     return res.blob();
   },
+  validateBackup: (backup: unknown) => post<{ counts: Record<string, number> }>('/api/backups/validate', backup),
   importBackup: (backup: unknown) => post<{ success: boolean }>('/api/backups/import', backup),
 };
 

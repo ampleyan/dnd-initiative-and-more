@@ -81,10 +81,12 @@ interface EncounterVaultProps {
   loadingEncounterId?: string | null;
   onNewEncounter: () => void;
   onUpdateEncounter?: (id: string, updates: Partial<Encounter>) => Promise<void>;
-  onDeleteEncounters?: (ids: string[]) => void;
+  onDeleteEncounters?: (ids: string[]) => Promise<boolean>;
   onApplyVariant?: (encounterId: string, variantId: string) => void;
   sounds?: Sound[];
   filter?: 'saved' | 'recent';
+  campaignView?: boolean;
+  onAssignExisting?: () => void;
 }
 
 type ChipCombatant = { id: string; name?: string; avatar?: string; subtitle?: string };
@@ -335,7 +337,7 @@ const EncounterCard: React.FC<{
                 {loadingEncounterId === encounter.id ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Play className="w-2.5 h-2.5 fill-primary" />}
                 {loadingEncounterId === encounter.id ? 'Loading…' : encounter.isEncounterActive ? 'Resume' : 'Load'}
               </span>
-              {onDelete && <button onClick={e => { e.stopPropagation(); if (confirm(`Delete “${encounter.name}”?`)) onDelete(encounter.id); }} className="p-1.5 rounded-lg text-outline/50 hover:text-red-400 hover:bg-red-400/10 transition-colors" title="Delete encounter" aria-label={`Delete ${encounter.name}`}><Trash2 className="w-3.5 h-3.5" /></button>}
+              {onDelete && <button onClick={e => { e.stopPropagation(); onDelete(encounter.id); }} className="p-1.5 rounded-lg text-outline/50 hover:text-red-400 hover:bg-red-400/10 transition-colors" title="Delete encounter" aria-label={`Delete ${encounter.name}`}><Trash2 className="w-3.5 h-3.5" /></button>}
             </div>
           )}
         </div>
@@ -568,7 +570,7 @@ const EncounterListItem: React.FC<{
                 {onEdit && <button type="button" className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-surface-container-highest"
                   onClick={() => onEdit(encounter)}>Edit encounter</button>}
                 {onDelete && <button type="button" className="block w-full rounded px-3 py-2 text-left text-sm text-error hover:bg-error/10"
-                  onClick={() => { if (confirm(`Delete “${encounter.name}”?`)) onDelete(encounter.id); }}>Delete encounter</button>}
+                  onClick={() => { onDelete(encounter.id); }}>Delete encounter</button>}
               </div>
             </details>
           </div>
@@ -729,9 +731,7 @@ const FolderSection: React.FC<{
   }, null), [encounters]);
   const summary = `${encounters.length} encounter${encounters.length !== 1 ? 's' : ''} · ${difficultyMix}${latestPlayed ? ` · played ${relativeDate(latestPlayed)}` : ''}`;
   const handleDeleteGroup = () => {
-    if (!onDeleteGroup) return;
-    const count = encounters.length;
-    if (window.confirm(`Delete ${count} encounter${count !== 1 ? 's' : ''} in ${label}? This cannot be undone.`)) onDeleteGroup(encounters.map(encounter => encounter.id));
+    onDeleteGroup?.(encounters.map(encounter => encounter.id));
   };
 
   return (
@@ -883,6 +883,8 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
   filter = 'saved',
   campaigns = [],
   onCampaignAssignment,
+  campaignView = false,
+  onAssignExisting,
 }) => {
   const [search, setSearch] = useState('');
   const [campaignFilter, setCampaignFilter] = useState('');
@@ -923,13 +925,9 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
 
   const exitSelectionMode = () => { setSelectionMode(false); setSelectedIds(new Set()); };
 
-  const handleDeleteSelected = () => {
+  const handleDeleteSelected = async () => {
     if (selectedIds.size === 0 || !onDeleteEncounters) return;
-    const count = selectedIds.size;
-    if (window.confirm(`Delete ${count} selected encounter${count !== 1 ? 's' : ''}? This cannot be undone.`)) {
-      onDeleteEncounters(Array.from(selectedIds));
-      exitSelectionMode();
-    }
+    if (await onDeleteEncounters(Array.from(selectedIds))) exitSelectionMode();
   };
 
   useEffect(() => {
@@ -1036,26 +1034,111 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
 
   const isEmpty = active.length === 0 && inactive.length === 0;
 
+  const organizeControls = (
+    <>
+      <div className={cn("flex items-center bg-surface-container-high rounded-lg border border-outline-variant/20 px-2 py-1", campaignView && "min-h-11")}>
+        <ArrowUpDown className="w-3.5 h-3.5 text-outline/50 mr-1.5 shrink-0" />
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as SortOption)}
+          className="bg-transparent text-[11px] font-bold uppercase tracking-wider text-outline focus:outline-none cursor-pointer pr-1"
+          aria-label="Sort encounters"
+        >
+          <option value="newest">Newest</option>
+          <option value="oldest">Oldest</option>
+          <option value="name">Name</option>
+          <option value="difficulty">Difficulty</option>
+        </select>
+      </div>
+
+      <div className="flex items-center bg-surface-container-high rounded-lg border border-outline-variant/20 p-1" role="group" aria-label="Encounter view">
+        <button
+          onClick={() => setViewMode('grid')}
+          className={cn("p-1.5 rounded transition-all", campaignView && "min-h-11 min-w-11 grid place-items-center", viewMode === 'grid' ? "bg-white/10 text-primary shadow-sm" : "text-outline/50 hover:text-outline")}
+          title="Grid view"
+          aria-label="Grid view"
+          aria-pressed={viewMode === 'grid'}
+        >
+          <LayoutGrid className="w-4 h-4" />
+        </button>
+        <button
+          onClick={() => setViewMode('list')}
+          className={cn("p-1.5 rounded transition-all", campaignView && "min-h-11 min-w-11 grid place-items-center", viewMode === 'list' ? "bg-white/10 text-primary shadow-sm" : "text-outline/50 hover:text-outline")}
+          title="List view"
+          aria-label="List view"
+          aria-pressed={viewMode === 'list'}
+        >
+          <List className="w-4 h-4" />
+        </button>
+      </div>
+
+      {onDeleteEncounters && (
+        <div className="flex items-center gap-2">
+          {selectionMode && (
+            <button
+              onClick={() => {
+                const all = sortedAndFiltered.map(e => e.id);
+                const allSelected = all.every(id => selectedIds.has(id));
+                setSelectedIds(allSelected ? new Set() : new Set(all));
+              }}
+              className="px-3 py-2 bg-surface-container-high border border-outline-variant/20 rounded-lg text-xs font-bold text-outline hover:text-on-surface transition-colors"
+              aria-label={sortedAndFiltered.every(e => selectedIds.has(e.id)) ? 'Deselect all visible encounters' : 'Select all visible encounters'}
+            >
+              {sortedAndFiltered.every(e => selectedIds.has(e.id)) ? 'Deselect All' : 'Select All'}
+            </button>
+          )}
+          <button
+            onClick={() => selectionMode ? exitSelectionMode() : setSelectionMode(true)}
+            className={cn(
+              "flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold transition-all border",
+                campaignView && "min-h-11",
+              selectionMode
+                ? "bg-white/10 border-white/20 text-on-surface"
+                : "border-outline-variant/20 text-outline hover:text-on-surface hover:border-white/20"
+            )}
+          >
+            {selectionMode ? <><X className="w-4 h-4" /> Cancel</> : <><CheckSquare className="w-4 h-4" /> Select</>}
+          </button>
+        </div>
+      )}
+    </>
+  );
+  const newEncounterButton = (
+    <button
+      onClick={onNewEncounter}
+      className={cn("flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-on-primary hover:bg-primary/90",
+        campaignView ? "min-h-11" : "ml-2 shadow-lg shadow-primary/20")}
+      aria-label="Create new encounter"
+    >
+      <Plus className="w-4 h-4" /> {campaignView ? "New encounter" : "New"}
+    </button>
+  );
+
   return (
-    <div className="space-y-8 max-w-6xl mx-auto pb-20">
+    <div className={cn("max-w-6xl mx-auto pb-20", campaignView ? "space-y-4" : "space-y-8")}>
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <h2 className="text-3xl font-headline font-bold text-on-surface tracking-tight">Encounters</h2>
-          <p className="text-outline text-sm mt-1">{encounters.length} saved scenarios</p>
+      <div className={cn("flex flex-col", campaignView ? "gap-3" : "md:flex-row md:items-center justify-between gap-6")}>
+        <div className={cn(campaignView && "flex flex-wrap items-center justify-between gap-3")}>
+          <div>
+            <h2 className={cn("font-headline font-bold text-on-surface tracking-tight", campaignView ? "text-xl" : "text-3xl")}>Encounters</h2>
+            <p className="mt-1 text-sm text-on-surface-variant">
+              {encounters.length} {campaignView ? (encounters.length === 1 ? 'saved encounter' : 'saved encounters') : 'saved scenarios'}
+            </p>
+          </div>
+          {campaignView && newEncounterButton}
         </div>
         
         <div className="flex flex-wrap items-center gap-3" role="toolbar" aria-label="Encounter controls">
-          <div className="relative">
+          <div className={cn("relative", campaignView && "min-w-0 flex-1 sm:max-w-sm")}>
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search..."
+              placeholder={campaignView ? "Search encounters" : "Search..."}
               type="search"
               aria-label="Search encounters"
-              className="bg-surface-container-high border border-outline-variant/20 rounded-lg pl-9 pr-4 py-2 text-sm w-64 focus:outline-none focus:border-primary/50 transition-colors"
+              className={cn("bg-surface-container-high border border-outline-variant/20 rounded-lg pl-9 pr-4 py-2 text-sm focus:outline-none focus:border-primary/50 transition-colors", campaignView ? "min-h-11 w-full" : "w-64")}
             />
-            <Search className="w-4 h-4 text-outline/40 absolute left-3 top-2.5" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant" />
           </div>
 
           {campaigns.length > 0 && <CampaignFilter campaigns={campaigns} value={campaignFilter} onChange={value => {
@@ -1063,92 +1146,24 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
             setSelectedIds(new Set());
           }} />}
 
-          <div className="flex items-center bg-surface-container-high rounded-lg border border-outline-variant/20 px-2 py-1">
-            <ArrowUpDown className="w-3.5 h-3.5 text-outline/50 mr-1.5 shrink-0" />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="bg-transparent text-[11px] font-bold uppercase tracking-wider text-outline focus:outline-none cursor-pointer pr-1"
-              aria-label="Sort encounters"
-            >
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-              <option value="name">Name</option>
-              <option value="difficulty">Difficulty</option>
-            </select>
-          </div>
-
-          <div className="flex items-center bg-surface-container-high rounded-lg border border-outline-variant/20 p-1" role="group" aria-label="Encounter view">
-            <button
-              onClick={() => setViewMode('grid')}
-              className={cn("p-1.5 rounded transition-all", viewMode === 'grid' ? "bg-white/10 text-primary shadow-sm" : "text-outline/50 hover:text-outline")}
-              title="Grid view"
-              aria-label="Grid view"
-              aria-pressed={viewMode === 'grid'}
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setViewMode('list')}
-              className={cn("p-1.5 rounded transition-all", viewMode === 'list' ? "bg-white/10 text-primary shadow-sm" : "text-outline/50 hover:text-outline")}
-              title="List view"
-              aria-label="List view"
-              aria-pressed={viewMode === 'list'}
-            >
-              <List className="w-4 h-4" />
-            </button>
-          </div>
-
-          {onDeleteEncounters && (
-            <div className="flex items-center gap-2">
-              {selectionMode && (
-                <button
-                  onClick={() => {
-                    const all = sortedAndFiltered.map(e => e.id);
-                    const allSelected = all.every(id => selectedIds.has(id));
-                    setSelectedIds(allSelected ? new Set() : new Set(all));
-                  }}
-                  className="px-3 py-2 bg-surface-container-high border border-outline-variant/20 rounded-lg text-xs font-bold text-outline hover:text-on-surface transition-colors"
-                  aria-label={sortedAndFiltered.every(e => selectedIds.has(e.id)) ? 'Deselect all visible encounters' : 'Select all visible encounters'}
-                >
-                  {sortedAndFiltered.every(e => selectedIds.has(e.id)) ? 'Deselect All' : 'Select All'}
-                </button>
-              )}
-              <button
-                onClick={() => selectionMode ? exitSelectionMode() : setSelectionMode(true)}
-                className={cn(
-                  "flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold transition-all border",
-                  selectionMode
-                    ? "bg-white/10 border-white/20 text-on-surface"
-                    : "border-outline-variant/20 text-outline hover:text-on-surface hover:border-white/20"
-                )}
-              >
-                {selectionMode ? <><X className="w-4 h-4" /> Cancel</> : <><CheckSquare className="w-4 h-4" /> Select</>}
-              </button>
-            </div>
-          )}
-
-          <button
-            onClick={onNewEncounter}
-            className="flex items-center gap-1.5 px-4 py-2 bg-primary text-on-primary rounded-lg text-sm font-bold transition-all hover:bg-primary/90 shadow-lg shadow-primary/20 ml-2"
-            aria-label="Create new encounter"
-          >
-            <Plus className="w-4 h-4" /> New
-          </button>
+          {!campaignView && organizeControls}
+          {!campaignView && newEncounterButton}
 
           <button
             onClick={() => setShowFilters(v => !v)}
             className={cn(
               "relative flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold transition-all border",
+              campaignView && "min-h-11",
               showFilters || activeFilterCount > 0
                 ? "bg-primary/20 border-primary/40 text-primary"
                 : "border-outline-variant/20 text-outline hover:text-on-surface hover:border-white/20"
             )}
-            title="Filter encounters"
-            aria-label="Filter encounters"
+            title={campaignView ? "Encounter options" : "Filter encounters"}
+            aria-label={campaignView ? "Encounter options" : "Filter encounters"}
             aria-expanded={showFilters}
           >
-            <SlidersHorizontal className="w-4 h-4" />
+            <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+            {campaignView && "Options"}
             {activeFilterCount > 0 && (
               <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-primary text-on-primary text-[10px] font-black flex items-center justify-center">
                 {activeFilterCount}
@@ -1158,6 +1173,15 @@ export const EncounterVault: React.FC<EncounterVaultProps> = ({
         </div>
       </div>
 
+      {campaignView && showFilters && (
+        <div role="group" aria-label="Manage encounter library" className="flex flex-wrap items-center gap-2 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3">
+          {organizeControls}
+          {onAssignExisting && <button type="button" onClick={onAssignExisting}
+            className="min-h-11 rounded-lg px-3 text-sm font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface">
+            Assign existing encounters
+          </button>}
+        </div>
+      )}
       {/* Filter panel */}
       {showFilters && (
         <div className="bg-surface-container/80 backdrop-blur-xl border border-outline-variant/10 rounded-2xl p-4 space-y-4">

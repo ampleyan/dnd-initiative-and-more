@@ -1,11 +1,11 @@
+import { createPortal } from 'react-dom';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   Search,
   Filter,
   Plus,
-  Trash2,
+  Pencil,
   X,
-  LayoutGrid,
   Image as ImageIcon,
   Music,
   User,
@@ -24,20 +24,28 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn, uuid } from '../lib/utils';
+import type { LiveEncounterDraft, LiveEncounterSettings } from '../lib/liveEncounterDraft';
+import { sortWithCompanions } from '../lib/combatantUtils';
+import { EditMonsterModal } from './EditMonsterModal';
 import { ImagePickerModal } from './ImagePickerModal';
-import { AnimationLevel, Combatant, EncounterBudget, EncounterVariant, MonsterTemplate, Player, Sound } from '../types';
+import { AnimationLevel, Combatant, Encounter, EncounterBudget, EncounterVariant, MonsterTemplate, Player, Sound, Spell } from '../types';
 import { calculateEncounterBudget } from '../lib/encounterBudget';
 import { CR_TABLE } from '../constants/crTable';
 import { AvatarImg } from './AvatarImg';
-import { CR_XP, THRESHOLDS, crToXP, monsterMultiplier, parseLevel } from '../lib/encounterScaling';
+import { CR_ORDER, THRESHOLDS, crToXP, monsterMultiplier, parseLevel } from '../lib/encounterScaling';
 import { ScaleEncounterModal } from './ScaleEncounterModal';
 import { api } from '../api/client';
 import { DEFAULT_HUE_SCENES, HueScene, normalizeHueScenes } from '../lib/hueScenes';
 
 interface EncounterCreatorProps {
   isOpen: boolean;
+  liveRound?: number;
+  activeCombatantId?: string;
+  onApplyLive?: (draft: LiveEncounterDraft) => Promise<void>;
   onClose: () => void;
   monsters: MonsterTemplate[];
+  onUpdateMonster: (monster: MonsterTemplate) => void;
+  spellLibrary: Spell[];
   players: Player[];
   sounds?: Sound[];
   initialCombatants?: Combatant[];
@@ -54,10 +62,8 @@ interface EncounterCreatorProps {
   existingFolders?: string[];
   initialBudget?: EncounterBudget | null;
   initialVariants?: EncounterVariant[];
-  onLaunch: (combatants: Combatant[], name: string, backgroundImage: string, youtubeUrl: string, folder: string, difficulty?: string, backgroundOpacity?: number, panelOpacity?: number, soundIds?: string[], animationLevel?: AnimationLevel, huePreset?: string) => void;
-  onSave: (combatants: Combatant[], name: string, backgroundImage: string, youtubeUrl: string, folder: string, difficulty?: string, backgroundOpacity?: number, panelOpacity?: number, soundIds?: string[], animationLevel?: AnimationLevel, huePreset?: string) => void;
-  onAutoSave?: (combatants: Combatant[], name: string, backgroundImage: string, youtubeUrl: string, folder: string, difficulty?: string, backgroundOpacity?: number, panelOpacity?: number, soundIds?: string[], animationLevel?: AnimationLevel, huePreset?: string) => void;
-  onSaveMeta?: (budget: EncounterBudget | null, variants: EncounterVariant[]) => void;
+  onLaunch: (combatants: Combatant[], name: string, backgroundImage: string, youtubeUrl: string, folder: string, difficulty?: string, backgroundOpacity?: number, panelOpacity?: number, soundIds?: string[], animationLevel?: AnimationLevel, huePreset?: string, prep?: Pick<Encounter, 'budget' | 'variants'>) => void | Promise<void>;
+  onSave: (combatants: Combatant[], name: string, backgroundImage: string, youtubeUrl: string, folder: string, difficulty?: string, backgroundOpacity?: number, panelOpacity?: number, soundIds?: string[], animationLevel?: AnimationLevel, huePreset?: string, prep?: Pick<Encounter, 'budget' | 'variants'>) => void | Promise<void>;
 }
 
 function calcDifficulty(monsters: Combatant[], partyPlayers: Player[]): {
@@ -124,8 +130,13 @@ function toPlayerCombatant(player: Player): Combatant {
 
 export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
   isOpen,
+  liveRound,
+  activeCombatantId,
+  onApplyLive,
   onClose,
   monsters,
+  onUpdateMonster,
+  spellLibrary,
   players,
   sounds = [],
   initialCombatants = [],
@@ -144,9 +155,13 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
   initialVariants = [],
   onLaunch,
   onSave,
-  onAutoSave,
-  onSaveMeta,
 }) => {
+  const live = liveRound !== undefined;
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const librarySearchRef = useRef<HTMLInputElement>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const baseline = useRef<{ roster: Combatant[]; settings: LiveEncounterSettings; budget: EncounterBudget | null; variants: EncounterVariant[] } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<string>('');
   const [visibleCount, setVisibleCount] = useState(30);
@@ -167,6 +182,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
   const [selectedSoundIds, setSelectedSoundIds] = useState<string[]>(initialSoundIds);
   const [hueScenes, setHueScenes] = useState<HueScene[]>(DEFAULT_HUE_SCENES);
   const [huePreset, setHuePreset] = useState(initialHuePreset);
+  const [monsterEditor, setMonsterEditor] = useState<{ scope: 'library' | 'roster'; monster: MonsterTemplate } | null>(null);
   const [scaleModalOpen, setScaleModalOpen] = useState(false);
   const [budgetDifficulty, setBudgetDifficulty] = useState<EncounterBudget['targetDifficulty']>(initialBudget?.targetDifficulty ?? 'medium');
   const [budgetDmAdjustment, setBudgetDmAdjustment] = useState<number>(initialBudget?.dmAdjustment ?? 0);
@@ -177,7 +193,20 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      const roster = initialParty?.map(toPlayerCombatant) ?? initialCombatants;
+      const party = !live && initialParty ? initialParty.map(toPlayerCombatant) : initialCombatants;
+      const roster = live ? sortWithCompanions(party) : party;
+      baseline.current = {
+        roster,
+        budget: initialBudget,
+        variants: initialVariants,
+        settings: {
+          name: initialName || 'New Encounter', backgroundImage: initialBackgroundImage, youtubeUrl: initialYoutubeUrl,
+          folder: initialFolder, backgroundOpacity: initialBackgroundOpacity, panelOpacity: initialPanelOpacity,
+          soundIds: initialSoundIds, animationLevel: initialAnimationLevel ?? 'minimal', huePreset: initialHuePreset,
+        },
+      };
+      setSaveError('');
+      setAnimationLevel(initialAnimationLevel ?? 'minimal');
       setCurrentCombatants(roster);
       setEncounterName(initialName || 'New Encounter');
       setBackgroundImageUrl(initialBackgroundImage);
@@ -191,8 +220,8 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
       setSourceFilter('');
       setVisibleCount(30);
       setLibraryTab('monsters');
-      if (roster.length === 0) setMobileView('library');
-      else setMobileView('roster');
+      setMonsterEditor(null);
+      setMobileView(roster.length === 0 && !live ? 'library' : 'roster');
       setBudgetDifficulty(initialBudget?.targetDifficulty ?? 'medium');
       setBudgetDmAdjustment(initialBudget?.dmAdjustment ?? 0);
       setVariants(initialVariants);
@@ -247,14 +276,14 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
       id: Math.random().toString(36).substr(2, 9),
       name: monster.name,
       type: 'monster',
-      initiative: 0,
+      initiative: live ? 10 : 0,
       hp: { current: monster.hp, max: monster.hp },
       ac: monster.ac,
       speed: monster.speed,
       subtitle: `${monster.type} • CR ${monster.cr}`,
-      avatar: monster.image,
+      avatar: monster.avatar ?? monster.image,
       conditions: [],
-      tags: [],
+      tags: monster.tags ? [...monster.tags] : [],
       stats: { ...monster.stats },
       vulnerabilities: monster.vulnerabilities ? [...monster.vulnerabilities] : [],
       resistances: monster.resistances ? [...monster.resistances] : [],
@@ -267,9 +296,75 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
     setCurrentCombatants(prev => [...prev, newCombatant]);
   };
 
+  const editRosterMonster = (combatant: Combatant) => {
+    const cr = combatant.subtitle.match(/\bCR\s*([\d/]+)/i)?.[1] ?? '';
+    setMonsterEditor({
+      scope: 'roster',
+      monster: {
+        id: combatant.id,
+        name: combatant.name,
+        ac: combatant.ac,
+        speed: combatant.speed,
+        stats: combatant.stats,
+        avatar: combatant.avatar,
+        tags: combatant.tags,
+        vulnerabilities: combatant.vulnerabilities,
+        resistances: combatant.resistances,
+        damageImmunities: combatant.damageImmunities,
+        conditionImmunities: combatant.conditionImmunities,
+        abilities: combatant.abilities,
+        spells: combatant.spells,
+        actions: combatant.actions,
+        type: combatant.subtitle.replace(/\s*[•·]?\s*\bCR\s*[\d/]+\s*$/i, ''),
+        cr,
+        description: '',
+        image: combatant.avatar,
+        hp: combatant.hp.max,
+      },
+    });
+  };
+
+  const saveMonster = (updated: MonsterTemplate) => {
+    if (!monsterEditor) return;
+    if (monsterEditor.scope === 'library') {
+      onUpdateMonster(updated);
+    } else {
+      setCurrentCombatants(prev => prev.map(combatant => {
+        if (combatant.id !== updated.id) return combatant;
+        return {
+          ...combatant,
+          name: updated.name,
+          hp: {
+            max: updated.hp,
+            current: combatant.hp.current === combatant.hp.max
+              ? updated.hp
+              : Math.min(combatant.hp.current, updated.hp),
+          },
+          ac: updated.ac,
+          speed: updated.speed,
+          subtitle: updated.cr === monsterEditor.monster.cr
+            ? combatant.subtitle
+            : [updated.type, updated.cr && `CR ${updated.cr}`].filter(Boolean).join(' • '),
+          avatar: updated.avatar ?? updated.image,
+          stats: updated.stats,
+          tags: updated.tags ?? [],
+          vulnerabilities: updated.vulnerabilities,
+          resistances: updated.resistances,
+          damageImmunities: updated.damageImmunities,
+          conditionImmunities: updated.conditionImmunities,
+          abilities: updated.abilities,
+          spells: updated.spells,
+          actions: updated.actions,
+        };
+      }));
+    }
+    setMonsterEditor(null);
+  };
+
   const addPlayer = (player: Player) => {
     const alreadyAdded = currentCombatants.some(c => c.playerId === player.id || c.id === `player-${player.id}`);
     if (alreadyAdded) {
+      if (live) return;
       setCurrentCombatants(prev => prev.filter(c => c.playerId !== player.id && c.id !== `player-${player.id}`));
       return;
     }
@@ -324,7 +419,6 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
     const variant: EncounterVariant = { id: uuid(), name: variantName.trim(), combatants: currentCombatants, createdAt: new Date().toISOString() };
     setVariants(prev => [...prev, variant]);
     setVariantName('');
-    onSaveMeta?.(currentBudget, [...variants, variant]);
   };
 
   const applyVariant = (variantId: string) => {
@@ -336,10 +430,9 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
   const deleteVariant = (variantId: string) => {
     const next = variants.filter(v => v.id !== variantId);
     setVariants(next);
-    onSaveMeta?.(currentBudget, next);
   };
 
-  const handleScaleApply = (changes: { id: string; hp: number; ac: number }[], difficultyLabel: string) => {
+  const handleScaleApply = (changes: { id: string; hp: number; ac: number }[]) => {
     const newCombatants = currentCombatants.map(c => {
       const change = changes.find(ch => ch.id === c.id);
       if (!change) return c;
@@ -347,80 +440,144 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
     });
     setCurrentCombatants(newCombatants);
     setScaleModalOpen(false);
-    onAutoSave?.(newCombatants, encounterName, backgroundImageUrl ?? '', youtubeUrl ?? '', folder ?? '', difficultyLabel, backgroundOpacity, panelOpacity, selectedSoundIds, animationLevel, huePreset);
   };
 
   const youtubeId = parseYoutubeId(youtubeUrl);
   const canSaveEncounter = currentCombatants.length > 0 && encounterName.trim().length > 0;
 
+  const roster = currentCombatants;
+
+  const settings: LiveEncounterSettings = {
+    name: encounterName.trim(), backgroundImage: backgroundImageUrl, youtubeUrl, folder,
+    backgroundOpacity, panelOpacity, soundIds: selectedSoundIds, animationLevel, huePreset,
+  };
+
+  const requestClose = () => {
+    if (submitting) return;
+    const original = baseline.current;
+    const budgetChanged = budgetDifficulty !== (original?.budget?.targetDifficulty ?? 'medium')
+      || budgetDmAdjustment !== (original?.budget?.dmAdjustment ?? 0);
+    const changed = original && (
+      JSON.stringify(currentCombatants) !== JSON.stringify(original.roster)
+      || JSON.stringify(settings) !== JSON.stringify(original.settings)
+      || JSON.stringify(variants) !== JSON.stringify(original.variants)
+      || budgetChanged
+    );
+    if (!changed || window.confirm('Discard unsaved encounter changes?')) onClose();
+  };
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog?.showModal) return;
+    const returnFocus = document.activeElement;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus();
+    };
+  }, [isOpen]);
+
+  const openLibrary = () => {
+    setMobileView('library');
+    requestAnimationFrame(() => librarySearchRef.current?.focus());
+  };
+
+  const submit = async (launch = false) => {
+    if (!canSaveEncounter || submitting) return;
+    setSubmitting(true);
+    setSaveError('');
+    try {
+      if (live && onApplyLive && baseline.current) {
+        const originalSettings = baseline.current.settings;
+        const changes = Object.fromEntries(Object.entries(settings).filter(([key, value]) =>
+          JSON.stringify(value) !== JSON.stringify(originalSettings[key as keyof LiveEncounterSettings])
+        ));
+        await onApplyLive({ original: baseline.current.roster, roster: currentCombatants, settings: changes });
+      } else {
+        await (launch ? onLaunch : onSave)(
+          currentCombatants, encounterName.trim(), backgroundImageUrl, youtubeUrl, folder,
+          difficulty?.label, backgroundOpacity, panelOpacity, selectedSoundIds, animationLevel, huePreset,
+          { budget: currentBudget, variants },
+        );
+      }
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Could not save encounter. Try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (!isOpen) return null;
 
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[100] bg-[#0A0C12] flex flex-col"
+  return createPortal(
+    <dialog
+      ref={dialogRef}
+      open={typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.showModal ? true : undefined}
+      aria-labelledby="encounter-editor-title"
+      aria-modal="true"
+      onCancel={event => {
+        event.preventDefault();
+        requestClose();
+      }}
+      className="fixed inset-0 z-[100] m-0 max-h-none max-w-none flex-col bg-surface-container-lowest text-on-surface open:flex not-open:hidden"
+      style={{ width: '100%', height: '100dvh' }}
     >
-      {/* Header */}
-      <header className="h-14 sm:h-20 border-b border-white/5 flex items-center justify-between px-4 sm:px-12 shrink-0">
-        <div className="flex items-center gap-3 sm:gap-6 min-w-0">
-          <button
-            onClick={onClose}
-            className="flex items-center gap-2 px-3 py-2 bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-bold rounded-lg transition-all shrink-0"
-          >
-            <ChevronLeft className="w-4 h-4" /> <span>Back</span>
+      <header className="shrink-0 border-b border-outline-variant bg-surface-container-low px-4 sm:px-6">
+        <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 py-2">
+          <button type="button" disabled={submitting} onClick={requestClose}
+            className="grid min-h-11 min-w-11 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-high disabled:opacity-50"
+            aria-label={live ? 'Back to combat' : 'Close encounter editor'}>
+            <ChevronLeft className="size-5" />
           </button>
-
-          <div className="hidden sm:block w-px h-8 bg-white/10 mx-2" />
-          <div className="min-w-0">
-            <h1 className="text-sm sm:text-2xl font-headline font-bold text-on-surface tracking-tight truncate">Encounter Creator</h1>
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            <h1 id="encounter-editor-title" className="truncate font-headline text-lg font-bold text-on-surface">
+              {live ? 'Edit live encounter' : initialCombatants.length ? 'Edit encounter' : 'Create encounter'}
+            </h1>
+            {live && <span className="shrink-0 text-sm font-semibold tabular-nums text-on-surface-variant">Round {liveRound}</span>}
           </div>
+          <label className="flex w-full items-center gap-2 text-sm text-on-surface-variant sm:w-auto">
+            Name
+            <input value={encounterName} onChange={event => setEncounterName(event.target.value)}
+              className="min-h-11 min-w-0 flex-1 rounded-lg border border-outline-variant bg-surface-container px-3 text-on-surface focus-visible:outline-2 focus-visible:outline-primary sm:w-52" />
+          </label>
         </div>
       </header>
 
-      {/* Mobile tab bar */}
-      <div className="lg:hidden flex border-b border-white/5 shrink-0">
+      <nav aria-label="Encounter editor sections" className="flex shrink-0 border-b border-outline-variant bg-surface-container-low px-3 sm:px-6">
         {([
+          { key: 'roster', icon: Swords, label: 'Roster' },
           { key: 'library', icon: BookOpen, label: 'Library' },
-          { key: 'roster',  icon: Swords,   label: 'Roster' },
-          { key: 'settings',icon: Settings2, label: 'Settings' },
+          { key: 'settings', icon: Settings2, label: 'Settings' },
         ] as const).map(({ key, icon: Icon, label }) => (
-          <button
-            key={key}
-            onClick={() => setMobileView(key)}
+          <button key={key} type="button" onClick={() => key === 'library' ? openLibrary() : setMobileView(key)}
+            aria-pressed={mobileView === key}
             className={cn(
-              "flex-1 flex flex-col items-center gap-0.5 py-2.5 text-[10px] font-bold uppercase tracking-wide transition-colors",
-              mobileView === key ? "text-primary border-b-2 border-primary" : "text-outline"
-            )}
-          >
-            <Icon className="w-4 h-4" />
+              'flex min-h-11 flex-1 items-center justify-center gap-2 border-b-2 px-3 text-sm font-semibold transition-colors hover:bg-surface-container-high sm:flex-none sm:px-5',
+              mobileView === key ? 'border-primary text-on-surface' : 'border-transparent text-on-surface-variant',
+              key === 'settings' && 'xl:hidden',
+            )}>
+            <Icon className="size-4" aria-hidden="true" />
             {label}
           </button>
         ))}
-      </div>
+      </nav>
 
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left Column: Library Explorer */}
-        <aside className={cn("flex-col bg-[#05070A] border-r border-white/5", mobileView === 'library' ? "flex flex-1 lg:flex-none lg:w-64 xl:w-80" : "hidden lg:flex lg:w-64 xl:w-80")}>
-          <div className="p-6 space-y-4">
-            <div className="flex items-center gap-2 text-outline">
-              <Search className="w-4 h-4" />
-              <span className="text-[10px] font-black uppercase tracking-[0.2em]">Library Explorer</span>
-            </div>
-
+        <aside aria-label="Combatant library" className={cn("min-w-0 flex-col border-r border-outline-variant bg-surface-container-low xl:flex xl:w-72 xl:flex-none 2xl:w-80", mobileView === 'library' ? "flex flex-1 lg:flex-none lg:w-80" : mobileView === 'roster' ? "hidden lg:flex lg:w-80" : "hidden")}>
+          <div className="space-y-3 border-b border-outline-variant p-4">
             {/* Tab toggle */}
             <div className="flex gap-1 bg-white/5 rounded-lg p-1">
               <button
                 onClick={() => setLibraryTab('monsters')}
                 className={`flex-1 py-1.5 text-[10px] font-black uppercase tracking-wide rounded-md transition-all ${
-                  libraryTab === 'monsters' ? 'bg-white/10 text-white' : 'text-outline hover:text-white'
+                  libraryTab === 'monsters' ? 'bg-white/10 text-on-surface' : 'text-outline hover:text-on-surface'
                 }`}
               >Monsters</button>
               <button
                 onClick={() => setLibraryTab('players')}
                 className={`flex-1 py-1.5 text-[10px] font-black uppercase tracking-wide rounded-md transition-all ${
-                  libraryTab === 'players' ? 'bg-white/10 text-white' : 'text-outline hover:text-white'
+                  libraryTab === 'players' ? 'bg-white/10 text-on-surface' : 'text-outline hover:text-on-surface'
                 }`}
               >Players</button>
             </div>
@@ -431,6 +588,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-outline/40" />
                   <input
                     type="text"
+                    ref={librarySearchRef}
                     placeholder="Search compendium..."
                     className="w-full bg-white/5 border border-white/5 rounded-lg pl-10 pr-4 py-2.5 text-sm focus:ring-1 focus:ring-primary outline-none transition-all"
                     value={searchQuery}
@@ -468,19 +626,28 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
           {libraryTab === 'monsters' ? (
             <div className="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar">
               {visibleMonsters.map(monster => (
-                <div key={monster.id} className="group flex items-center gap-4 p-3 bg-white/5 rounded-xl border border-transparent hover:border-white/10 hover:bg-white/10 transition-all">
-                  <AvatarImg src={monster.image} name={monster.name} className="w-12 h-12 rounded-lg border border-white/10" />
+                <div key={monster.id} className="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container p-2">
+                  <AvatarImg src={monster.avatar ?? monster.image} name={monster.name} className="size-8 shrink-0 rounded-md border border-outline-variant" />
                   <div className="flex-1 min-w-0">
-                    <h4 className="text-sm font-bold text-white truncate">{monster.name}</h4>
-                    <p className="text-[10px] text-outline uppercase font-label">CR {monster.cr} • {monster.type}</p>
+                    <h4 className="text-sm font-bold text-on-surface truncate">{monster.name}</h4>
+                    <p className="truncate text-xs text-on-surface-variant" title={monster.type}>CR {monster.cr} · {monster.type}</p>
                   </div>
                   <button
+                    type="button"
+                    onClick={() => setMonsterEditor({ scope: 'library', monster })}
+                    aria-label={`Edit ${monster.name} in library`}
+                    title="Edit library template"
+                    className="grid min-h-11 min-w-11 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-high shrink-0"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    aria-label={`Add ${monster.name} to encounter`}
                     onClick={() => addMonster(monster)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 hover:bg-primary text-primary hover:text-on-primary rounded-lg border border-primary/20 transition-all font-bold text-[10px] uppercase tracking-wide shrink-0"
+                    className="flex min-h-11 items-center gap-1.5 px-3 py-1.5 bg-primary/10 hover:bg-primary text-primary hover:text-on-primary rounded-lg border border-primary/20 transition-all font-bold text-[10px] uppercase tracking-wide shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Add</span>
-                    <span className="sm:hidden">Add</span>
+                    <span>Add</span>
                   </button>
                 </div>
               ))}
@@ -499,8 +666,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
                   return (
                     <div
                       key={player.id}
-                      onClick={() => addPlayer(player)}
-                      className={`group flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
+                      className={`group flex items-center gap-3 p-3 rounded-xl border transition-all ${
                         isAdded
                           ? 'bg-green-500/10 border-green-500/20 hover:border-green-500/40'
                           : 'bg-white/5 border-transparent hover:border-white/10 hover:bg-white/10'
@@ -514,16 +680,18 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
                         </div>
                       )}
                       <div className="flex-1 min-w-0">
-                        <h4 className="text-sm font-bold text-white truncate">{player.name}</h4>
+                        <h4 className="text-sm font-bold text-on-surface truncate">{player.name}</h4>
                         <p className="text-[10px] text-outline truncate">{player.subtitle || 'No class info'}</p>
                         <p className="text-[10px] text-outline opacity-60">HP {player.hp_max} • AC {player.ac}</p>
                       </div>
                       <button
-                        onClick={(e) => { e.stopPropagation(); addPlayer(player); }}
+                        onClick={() => addPlayer(player)}
+                        disabled={live && isAdded}
+                        aria-label={isAdded && !live ? `Remove ${player.name} from encounter` : `Add ${player.name} to encounter`}
                         className={cn(
                           "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border transition-all font-bold text-[10px] uppercase tracking-wide shrink-0",
                           isAdded 
-                            ? "bg-green-500 text-white border-green-600 shadow-lg shadow-green-900/20" 
+                            ? "bg-surface-container-high text-on-surface border-outline-variant"
                             : "bg-primary/10 hover:bg-primary text-primary hover:text-on-primary border-primary/20"
                         )}
                       >
@@ -542,91 +710,42 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
         </aside>
 
         {/* Center Column: Current Combatants */}
-        <main className={cn("min-w-0 flex-col bg-[#0A0C12] relative", mobileView === 'roster' ? "flex flex-1" : "hidden lg:flex lg:flex-1")}>
+        <section aria-label="Encounter roster" className={cn("relative min-w-0 flex-col bg-surface-container-lowest xl:flex xl:flex-1", mobileView === 'roster' ? "flex flex-1" : mobileView === 'library' ? "hidden lg:flex lg:flex-1" : "hidden")}>
           <div className="p-4 sm:p-8 flex-1 overflow-y-auto custom-scrollbar">
-            <div className="max-w-2xl mx-auto space-y-6">
-              {/* Difficulty detail */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className={cn("text-xs font-black uppercase tracking-wider", difficulty?.color ?? 'text-outline/40')}>
-                    {difficulty ? `${difficulty.label} Encounter` : (players.length === 0 ? 'Add players to roster to calculate difficulty' : 'Add monsters to calculate difficulty')}
-                  </span>
-                  {difficulty && difficulty.multiplierUsed > 1 && (
-                    <span className="text-[10px] text-outline/60">×{difficulty.multiplierUsed} multiplier</span>
-                  )}
+            <div className="mx-auto max-w-3xl space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-baseline gap-2">
+                  <h2 className="font-headline text-xl font-bold text-on-surface">Roster</h2>
+                  <span className="text-sm tabular-nums text-on-surface-variant">{roster.length}</span>
                 </div>
-                {(() => {
-                  const thresholds = difficulty?.partyThresholds ?? [25, 50, 75, 100];
-                  const adjustedXP = difficulty?.adjustedXP ?? 0;
-                  const [easy, medium, hard, deadly] = thresholds;
-                  const max = Math.max(deadly * 1.5, adjustedXP * 1.1, 1);
-                  const pct = (v: number) => `${Math.min(100, (v / max) * 100).toFixed(1)}%`;
-                  const markerPct = Math.min(100, (adjustedXP / max) * 100);
-                  return (
-                    <div className="relative h-3 rounded-full overflow-visible bg-surface-container-lowest">
-                      <div className="absolute inset-0 rounded-full overflow-hidden flex">
-                        <div className="bg-emerald-700/60 h-full" style={{ width: pct(easy) }} />
-                        <div className="bg-yellow-600/60 h-full" style={{ width: `calc(${pct(medium)} - ${pct(easy)})` }} />
-                        <div className="bg-orange-600/60 h-full" style={{ width: `calc(${pct(hard)} - ${pct(medium)})` }} />
-                        <div className="bg-error/60 h-full flex-1" />
-                      </div>
-                      {difficulty && (
-                        <div
-                          className="absolute top-1/2 w-2 h-4 bg-white rounded-sm shadow-lg z-10"
-                          style={{ left: `${markerPct}%`, transform: 'translateX(-50%) translateY(-50%)' }}
-                        />
-                      )}
-                    </div>
-                  );
-                })()}
-                <div className="grid grid-cols-4 gap-1 text-center">
-                  {(['Easy', 'Medium', 'Hard', 'Deadly'] as const).map((lbl, i) => (
-                    <div key={lbl}>
-                      <p className="text-[8px] uppercase text-outline tracking-wider">{lbl}</p>
-                      <p className="text-[10px] font-bold text-on-surface/70">
-                        {difficulty ? difficulty.partyThresholds[i].toLocaleString() : '—'}
-                      </p>
-                    </div>
-                  ))}
-                </div>
+                <button type="button" onClick={openLibrary}
+                  className="flex min-h-11 items-center gap-2 rounded-lg border border-outline-variant px-3 text-sm font-semibold text-on-surface hover:bg-surface-container-high">
+                  <Plus className="size-4" aria-hidden="true" /> Add combatant
+                </button>
+                {!live && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {difficulty && <span className={cn('text-sm font-semibold', difficulty.color)}>{difficulty.label} · {difficulty.adjustedXP.toLocaleString()} XP</span>}
+                    {roster.some(c => c.type !== 'player') && (
+                      <button type="button" onClick={() => setScaleModalOpen(true)}
+                        className="flex min-h-11 items-center gap-2 rounded-lg border border-outline-variant px-3 text-sm font-semibold text-on-surface hover:bg-surface-container-high">
+                        <TrendingUp className="size-4" /> Scale difficulty
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
-              <header className="flex justify-between items-center gap-4">
-                <div className="flex items-center gap-4 flex-1">
-                  <input
-                    type="text"
-                    value={encounterName}
-                    onChange={e => setEncounterName(e.target.value)}
-                    className="text-2xl font-headline font-bold text-on-surface bg-transparent border-b border-white/20 focus:border-primary outline-none transition-colors min-w-0 flex-1"
-                    placeholder="Encounter name..."
-                  />
-                  <span className="px-2 py-0.5 bg-primary/20 text-primary text-[10px] font-black rounded uppercase tracking-wider shrink-0">
-                    {currentCombatants.length} ACTIVE
-                  </span>
+              {roster.length === 0 && (
+                <div className="rounded-xl border border-dashed border-outline-variant px-4 py-8 text-center">
+                  <p className="text-sm text-on-surface-variant">Add monsters or players from the library to build your roster.</p>
+                  <button type="button" onClick={openLibrary}
+                    className="mt-2 min-h-11 rounded-lg px-3 text-sm font-semibold text-primary hover:bg-surface-container-high lg:hidden">Open library</button>
                 </div>
-                <div className="flex gap-2 items-center">
-                  <button className="p-2 text-outline hover:text-white transition-colors">
-                    <LayoutGrid className="w-5 h-5" />
-                  </button>
-                  <button onClick={() => setCurrentCombatants([])} className="p-2 text-outline hover:text-error transition-colors">
-                    <Trash2 className="w-5 h-5" />
-                  </button>
-                  {currentCombatants.some(c => c.type !== 'player') && (
-                    <button
-                      onClick={() => setScaleModalOpen(true)}
-                      title="Scale encounter difficulty for current party"
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-orange-400 border border-orange-400/30 hover:bg-orange-400/10 rounded-lg transition-colors"
-                    >
-                      <TrendingUp className="w-3.5 h-3.5" />
-                      Scale Difficulty
-                    </button>
-                  )}
-                </div>
-              </header>
+              )}
 
               <div className="space-y-2">
                 <AnimatePresence mode="popLayout">
-                  {currentCombatants.map((c, idx) => (
+                  {roster.map(c => (
                     <motion.div
                       key={c.id}
                       layout
@@ -634,51 +753,48 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.95 }}
                       className={cn(
-                        "group relative bg-[#12141C] rounded-2xl border border-white/5 p-2.5 sm:p-3 flex items-center gap-2 sm:gap-4 transition-all hover:bg-white/5",
-                        idx === 0 && "ring-1 ring-primary/30"
+                        'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-xl border border-outline-variant bg-surface-container p-2 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:gap-x-3',
+                        live && c.id === activeCombatantId && 'border-primary/60 bg-primary/8',
                       )}
                     >
-                      <div
-                        className="absolute left-0 top-0 bottom-0 w-1 rounded-l-2xl opacity-60"
-                        style={{ backgroundColor: idx === 0 ? 'var(--color-primary)' : '#ffffff22' }}
-                      />
-
-                      {/* Index */}
-                      <div className="flex flex-col items-center justify-center w-8 shrink-0 ml-1">
-                        <span className={cn(
-                          "font-headline font-black text-xl leading-none",
-                          idx === 0 ? "text-primary" : "text-outline/50"
-                        )}>
-                          {idx + 1}
-                        </span>
-                      </div>
-
                       {/* Portrait */}
                       <AvatarImg
                         src={c.avatar}
                         name={c.name}
-                        className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl border border-outline-variant/20 shrink-0"
+                        className="hidden size-10 shrink-0 rounded-lg border border-outline-variant sm:block"
                       />
 
                       {/* Name + subtitle */}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                          <h3 className="text-sm sm:text-base font-headline font-bold text-white leading-none">{c.name}</h3>
+                          <h3 className="text-sm sm:text-base font-headline font-bold text-on-surface leading-snug break-words">{c.name}</h3>
                           <span className={cn(
                             "px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-widest shrink-0",
-                            c.type === 'player' ? "bg-blue-600/80 text-white" : c.isFriendly ? "bg-emerald-600/80 text-white" : "bg-red-600/80 text-white"
+                            c.isFriendly ? 'text-emerald-400' : 'text-on-surface-variant'
                           )}>
                             {c.type === 'player' ? 'Player' : c.isFriendly ? 'Friendly' : 'Monster'}
                           </span>
                         </div>
+                        {live && c.id === activeCombatantId && <p className="text-xs font-semibold text-primary">Current turn</p>}
                         {c.subtitle && (
                           <p className="text-[10px] text-outline italic truncate">{c.subtitle}</p>
                         )}
                       </div>
 
                       {/* Stats */}
-                      <div className="flex items-center gap-3 sm:gap-6 shrink-0">
-                        {c.type !== 'player' && (() => {
+                      <div className="flex items-center justify-end gap-3 text-on-surface">
+                        {live && !c.ownerId && (
+                          <label className="text-xs font-semibold text-on-surface-variant">
+                            Init
+                            <input type="number" aria-label={`Initiative for ${c.name}`} value={c.initiative}
+                              onChange={event => {
+                                const initiative = event.currentTarget.valueAsNumber || 0;
+                                setCurrentCombatants(previous => previous.map(entry => entry.id === c.id ? { ...entry, initiative } : entry));
+                              }}
+                              className="block min-h-9 w-12 rounded-md border border-outline-variant bg-surface-container-low px-1 text-center text-sm font-bold tabular-nums text-on-surface focus-visible:outline-2 focus-visible:outline-primary" />
+                          </label>
+                        )}
+                        {!live && c.type !== 'player' && (() => {
                           const crMatch = c.subtitle?.match(/CR\s*([\d/]+)/);
                           const currentCR = crMatch?.[1] ?? '1';
                           return (
@@ -686,10 +802,12 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
                               <p className="text-[8px] font-black uppercase tracking-[0.2em] text-outline opacity-40 mb-0.5">CR</p>
                               <select
                                 value={currentCR}
+                                aria-label={`Challenge rating for ${c.name}`}
                                 onChange={e => updateCombatantCR(c.id, e.target.value)}
-                                className="bg-white/10 border border-white/10 rounded px-1.5 py-0.5 text-xs font-bold text-white outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                                className="min-h-8 rounded-md border border-outline-variant bg-surface-container-high px-1.5 text-xs font-bold text-on-surface focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
                               >
-                                {Object.keys(CR_XP).map(cr => (
+                                {!CR_ORDER.includes(currentCR) && <option value={currentCR}>{currentCR}</option>}
+                                {CR_ORDER.map(cr => (
                                   <option key={cr} value={cr}>{cr}</option>
                                 ))}
                               </select>
@@ -697,40 +815,52 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
                           );
                         })()}
                         <div className="text-center">
-                          <p className="text-[8px] font-black uppercase tracking-[0.2em] text-outline opacity-40 mb-0.5">AC</p>
-                          <p className="text-sm font-headline font-black text-white">{c.ac}</p>
+                          <p className="text-xs font-semibold text-on-surface-variant">AC</p>
+                          <p className="text-sm font-headline font-black text-on-surface">{c.ac}</p>
                         </div>
-                        <div className="w-20 sm:w-28">
-                          <div className="flex justify-between items-end mb-1">
-                            <p className="text-[8px] font-black uppercase tracking-[0.2em] text-outline opacity-40">HP</p>
-                            <p className="text-[10px] font-bold text-white tabular-nums">{c.hp.current} / {c.hp.max}</p>
-                          </div>
-                          <div className="h-1 bg-white/5 rounded-full overflow-hidden">
-                            <div className="h-full bg-primary rounded-full w-full" />
-                          </div>
+                        <div className="text-center">
+                          <p className="text-xs font-semibold text-on-surface-variant">HP</p>
+                          <p className="font-headline text-sm font-bold tabular-nums">{c.hp.current}/{c.hp.max}</p>
                         </div>
                       </div>
 
+                      <div className="col-span-full flex items-center justify-end gap-1 border-t border-outline-variant/60 sm:col-span-1 sm:border-t-0 sm:pl-1">
                       {c.type !== 'player' && (
                         <button
                           onClick={() => setCurrentCombatants(prev => prev.map(x => x.id === c.id ? { ...x, isFriendly: !x.isFriendly } : x))}
                           title={c.isFriendly ? 'Remove friendly' : 'Mark as friendly'}
                           className={cn(
-                            "p-1.5 rounded-lg transition-all shrink-0",
+                            "grid min-h-11 min-w-11 place-items-center rounded-lg transition-colors",
                             c.isFriendly
                               ? "bg-emerald-500/20 border border-emerald-500/40 text-emerald-400"
-                              : "opacity-0 group-hover:opacity-100 text-outline hover:text-emerald-400 hover:bg-emerald-500/10"
+                              : "text-on-surface-variant hover:bg-surface-container-high"
                           )}
                         >
                           <Shield className="w-4 h-4" />
                         </button>
                       )}
+                      {c.type !== 'player' && (
+                        <button
+                          type="button"
+                          onClick={() => editRosterMonster(c)}
+                          aria-label={`Edit ${c.name} in encounter`}
+                          title="Edit encounter monster"
+                          className="grid min-h-11 min-w-11 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      )}
                       <button
+                        type="button"
                         onClick={() => removeCombatant(c.id)}
-                        className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 p-1.5 text-outline hover:text-error transition-all shrink-0"
+                        disabled={live && (c.id === activeCombatantId || roster.some(entry => entry.id === activeCombatantId && entry.ownerId === c.id))}
+                        aria-label={`Remove ${c.name} from encounter`}
+                        title="Remove from encounter"
+                        className="grid min-h-11 min-w-11 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-error disabled:opacity-30"
                       >
                         <X className="w-4 h-4" />
                       </button>
+                      </div>
                     </motion.div>
                   ))}
                 </AnimatePresence>
@@ -738,76 +868,22 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
             </div>
           </div>
 
-          {/* Difficulty Bar — sticky at bottom */}
-          <footer className="border-t border-white/5 bg-[#05070A] px-4 sm:px-12 py-3 shrink-0 space-y-3">
-            {!canSaveEncounter && (
-              <p className="text-xs text-amber-400/80 text-center">
-                {encounterName.trim() ? 'Add at least one combatant to save or launch.' : 'Enter an encounter name and add at least one combatant.'}
-              </p>
-            )}
-            <div className="flex gap-2">
-              <button
-                disabled={!canSaveEncounter}
-                onClick={() => { onSave(currentCombatants, encounterName, backgroundImageUrl, youtubeUrl, folder, difficulty?.label, backgroundOpacity, panelOpacity, selectedSoundIds, animationLevel, huePreset); onSaveMeta?.(currentBudget, variants); }}
-                className="flex-1 py-2.5 bg-white/5 hover:bg-white/10 text-white rounded-xl font-bold text-xs border border-white/5 transition-all uppercase tracking-wide disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white/5"
-              >
-                Save
-              </button>
-              <button
-                disabled={!canSaveEncounter}
-                onClick={() => { onLaunch(currentCombatants, encounterName, backgroundImageUrl, youtubeUrl, folder, difficulty?.label, backgroundOpacity, panelOpacity, selectedSoundIds, animationLevel, huePreset); onSaveMeta?.(currentBudget, variants); }}
-                className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-r from-primary to-blue-600 text-on-primary rounded-xl font-bold text-xs transition-all uppercase tracking-wide disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100"
-              >
-                <Zap className="w-3.5 h-3.5" /> Launch
-              </button>
-            </div>
-            <div className="flex items-center gap-4">
-              <span className={cn("text-[10px] font-black uppercase tracking-widest shrink-0 w-16", difficulty?.color ?? 'text-outline/30')}>
-                {difficulty?.label ?? '—'}
-              </span>
-              {(() => {
-                const thresholds = difficulty?.partyThresholds ?? [25, 50, 75, 100];
-                const adjustedXP = difficulty?.adjustedXP ?? 0;
-                const [easy, medium, hard, deadly] = thresholds;
-                const max = Math.max(deadly * 1.5, adjustedXP * 1.1, 1);
-                const pct = (v: number) => `${Math.min(100, (v / max) * 100).toFixed(1)}%`;
-                const markerPct = Math.min(100, (adjustedXP / max) * 100);
-                return (
-                  <div className="relative flex-1 h-2 rounded-full overflow-visible bg-surface-container-lowest">
-                    <div className="absolute inset-0 rounded-full overflow-hidden flex">
-                      <div className="bg-emerald-700/60 h-full" style={{ width: pct(easy) }} />
-                      <div className="bg-yellow-600/60 h-full" style={{ width: `calc(${pct(medium)} - ${pct(easy)})` }} />
-                      <div className="bg-orange-600/60 h-full" style={{ width: `calc(${pct(hard)} - ${pct(medium)})` }} />
-                      <div className="bg-error/60 h-full flex-1" />
-                    </div>
-                    {difficulty && (
-                      <div
-                        className="absolute top-1/2 w-2 h-3.5 bg-white rounded-sm shadow-lg z-10"
-                        style={{ left: `${markerPct}%`, transform: 'translateX(-50%) translateY(-50%)' }}
-                      />
-                    )}
-                  </div>
-                );
-              })()}
-              {difficulty && difficulty.multiplierUsed > 1 && (
-                <span className="text-[10px] text-outline/50 shrink-0">×{difficulty.multiplierUsed}</span>
-              )}
-              {!difficulty && (
-                <span className="text-[10px] text-outline/30 shrink-0">
-                  {players.length === 0 ? 'add players to roster' : 'add monsters to calculate'}
-                </span>
-              )}
-            </div>
-          </footer>
-        </main>
+        </section>
 
         {/* Right Column: Atmosphere & Ambience */}
-        <aside className={cn("flex-col bg-[#05070A] border-l border-white/5 overflow-y-auto custom-scrollbar", mobileView === 'settings' ? "flex flex-1 lg:flex-none lg:w-64 xl:w-80" : "hidden lg:flex lg:w-64 xl:w-80")}>
-          <div className="p-8 space-y-10">
+        <aside aria-labelledby="encounter-settings-title" className={cn(
+          "min-w-0 flex-col overflow-y-auto overscroll-contain bg-surface-container-low custom-scrollbar xl:flex xl:w-72 xl:flex-none xl:border-l xl:border-outline-variant 2xl:w-80",
+          mobileView === 'settings' ? "flex flex-1" : "hidden",
+        )}>
+          <div className="mx-auto w-full max-w-2xl space-y-5 p-4 sm:p-8 xl:p-4">
+            <h2 id="encounter-settings-title" className="font-headline text-lg font-bold text-on-surface">Encounter settings</h2>
+            <details className="rounded-xl border border-outline-variant p-4">
+              <summary className="cursor-pointer text-sm font-semibold">Scene &amp; atmosphere</summary>
+              <div className="mt-4 space-y-8">
             <section className="space-y-4">
               <div className="flex items-center gap-2 text-outline">
                 <MapPin className="w-4 h-4" />
-                <span className="text-[10px] font-black uppercase tracking-[0.2em]">Location / Group</span>
+                <span className="text-base font-bold text-on-surface">Location / Group</span>
               </div>
               <input
                 type="text"
@@ -832,7 +908,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
                       className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all ${
                         folder === f
                           ? 'bg-primary/15 border-primary/30 text-primary'
-                          : 'bg-white/5 border-white/10 text-outline hover:text-white'
+                          : 'bg-white/5 border-white/10 text-outline hover:text-on-surface'
                       }`}
                     >
                       {f}
@@ -845,11 +921,11 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
             <section className="space-y-4">
               <div className="flex items-center gap-2 text-outline">
                 <ImageIcon className="w-4 h-4" />
-                <span className="text-[10px] font-black uppercase tracking-[0.2em]">Atmosphere</span>
+                <span className="text-base font-bold text-on-surface">Atmosphere</span>
               </div>
 
               <div>
-                <label className="text-[10px] font-black uppercase tracking-[0.2em] text-outline opacity-60 mb-2 block">Background Image URL</label>
+                <label className="mb-2 block text-sm font-semibold text-on-surface-variant">Background Image URL</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -882,8 +958,8 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-[0.2em] text-outline opacity-60">Background Opacity</label>
-                  <span className="text-[10px] font-bold text-outline/70">{Math.round(backgroundOpacity * 100)}%</span>
+                  <label className="text-sm font-semibold text-on-surface-variant">Background Opacity</label>
+                  <span className="text-[10px] font-bold text-on-surface-variant">{Math.round(backgroundOpacity * 100)}%</span>
                 </div>
                 <input
                   type="range" min={0} max={100} step={1}
@@ -895,8 +971,8 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label className="text-[10px] font-black uppercase tracking-[0.2em] text-outline opacity-60">Panel Opacity</label>
-                  <span className="text-[10px] font-bold text-outline/70">{Math.round(panelOpacity * 100)}%</span>
+                  <label className="text-sm font-semibold text-on-surface-variant">Panel Opacity</label>
+                  <span className="text-[10px] font-bold text-on-surface-variant">{Math.round(panelOpacity * 100)}%</span>
                 </div>
                 <input
                   type="range" min={0} max={100} step={1}
@@ -907,14 +983,14 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
               </div>
 
               <div>
-                <label className="text-[10px] font-black uppercase tracking-[0.2em] text-outline opacity-60 mb-2 block">Animations</label>
+                <label className="mb-2 block text-sm font-semibold text-on-surface-variant">Animations</label>
                 <div className="flex rounded-md overflow-hidden border border-white/10">
                   {(['none', 'minimal', 'typed', 'full'] as AnimationLevel[]).map((level, i) => (
                     <button
                       key={level}
                       onClick={() => setAnimationLevel(level)}
                       className={cn(
-                        'flex-1 py-1.5 text-[10px] font-bold uppercase tracking-wide transition-colors',
+                        'flex-1 min-h-11 text-xs font-semibold transition-colors',
                         i > 0 && 'border-l border-white/10',
                         animationLevel === level
                           ? 'bg-primary text-on-primary'
@@ -928,7 +1004,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
               </div>
 
               <div>
-                <label htmlFor="encounter-creator-hue-preset" className="text-[10px] font-black uppercase tracking-[0.2em] text-outline opacity-60 mb-2 block">Hue Color Preset</label>
+                <label htmlFor="encounter-creator-hue-preset" className="mb-2 block text-sm font-semibold text-on-surface-variant">Hue Color Preset</label>
                 <select
                   id="encounter-creator-hue-preset"
                   aria-label="Hue preset"
@@ -954,11 +1030,11 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
             <section className="space-y-4">
               <div className="flex items-center gap-2 text-outline">
                 <Music className="w-4 h-4" />
-                <span className="text-[10px] font-black uppercase tracking-[0.2em]">Ambience</span>
+                <span className="text-base font-bold text-on-surface">Ambience</span>
               </div>
 
               <div>
-                <label className="text-[10px] font-black uppercase tracking-[0.2em] text-outline opacity-60 mb-2 block">YouTube URL</label>
+                <label className="mb-2 block text-sm font-semibold text-on-surface-variant">YouTube URL</label>
                 <input
                   type="text"
                   placeholder="https://youtube.com/watch?v=..."
@@ -995,7 +1071,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
                       key={s.id}
                       type="button"
                       onClick={() => setSelectedSoundIds(prev => selected ? prev.filter(id => id !== s.id) : [...prev, s.id])}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-lg text-left text-xs transition-all border ${selected ? 'bg-primary/15 border-primary/30 text-primary' : 'bg-white/5 border-white/5 text-outline hover:text-white hover:bg-white/10'}`}
+                      className={`flex items-center gap-2 px-3 py-2 rounded-lg text-left text-xs transition-all border ${selected ? 'bg-primary/15 border-primary/30 text-primary' : 'bg-white/5 border-white/5 text-outline hover:text-on-surface hover:bg-white/10'}`}
                     >
                       <span className={`w-3.5 h-3.5 rounded border flex-shrink-0 flex items-center justify-center ${selected ? 'bg-primary border-primary' : 'border-outline/40'}`}>
                         {selected && <span className="text-[7px] font-black text-on-primary leading-none">✓</span>}
@@ -1009,6 +1085,12 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
             </section>
             )}
 
+              </div>
+            </details>
+
+            {!live && <details className="rounded-xl border border-outline-variant p-4">
+              <summary className="cursor-pointer text-sm font-semibold">Difficulty &amp; roster variants</summary>
+              <div className="mt-4 space-y-8">
             <section className="space-y-4">
               <div className="flex items-center gap-2 text-outline">
                 <TrendingUp className="w-4 h-4" />
@@ -1133,30 +1215,40 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
               )}
             </section>
 
-            <div className="space-y-4">
-              {!canSaveEncounter && (
-                <p className="text-xs text-amber-400/80 text-center">
-                  {encounterName.trim() ? 'Add at least one combatant to continue.' : 'Enter an encounter name and add at least one combatant to continue.'}
-                </p>
-              )}
-              <button
-                disabled={!canSaveEncounter}
-                onClick={() => { onLaunch(currentCombatants, encounterName.trim(), backgroundImageUrl, youtubeUrl, folder, difficulty?.label, backgroundOpacity, panelOpacity, selectedSoundIds, animationLevel, huePreset); onSaveMeta?.(currentBudget, variants); }}
-                className="w-full py-4 bg-gradient-to-r from-primary to-blue-600 text-on-primary rounded-xl font-headline font-black text-sm tracking-widest shadow-2xl shadow-primary/20 hover:scale-[1.02] active:scale-95 transition-all uppercase disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100"
-              >
-                Launch Encounter
-              </button>
-              <button
-                disabled={!canSaveEncounter}
-                onClick={() => { onSave(currentCombatants, encounterName.trim(), backgroundImageUrl, youtubeUrl, folder, difficulty?.label, backgroundOpacity, panelOpacity, selectedSoundIds, animationLevel, huePreset); onSaveMeta?.(currentBudget, variants); }}
-                className="w-full py-4 bg-white/5 hover:bg-white/10 text-white rounded-xl font-headline font-black text-sm tracking-widest border border-white/5 transition-all uppercase disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white/5"
-              >
-                Save Encounter
-              </button>
-            </div>
+              </div>
+            </details>}
           </div>
         </aside>
       </div>
+      <footer className="shrink-0 border-t border-outline-variant bg-surface-container-low px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className={cn('text-sm', saveError ? 'text-error' : 'text-on-surface-variant')} role={saveError ? 'alert' : 'status'}>
+            {saveError || (!canSaveEncounter ? 'Enter a name and add at least one combatant.' : '')}
+          </p>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <button type="button" disabled={!canSaveEncounter || submitting} onClick={() => void submit()}
+              className={cn('min-h-11 rounded-lg px-4 text-sm font-semibold disabled:opacity-40',
+                live ? 'bg-primary text-on-primary hover:bg-primary/85' : 'border border-outline-variant text-on-surface hover:bg-surface-container-high')}>
+              {submitting ? 'Saving…' : live ? 'Apply changes' : 'Save encounter'}
+            </button>
+            {!live && (
+              <button type="button" disabled={!canSaveEncounter || submitting} onClick={() => void submit(true)}
+                className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary/85 disabled:opacity-40">
+                Launch encounter
+              </button>
+            )}
+          </div>
+        </div>
+      </footer>
+
+      <EditMonsterModal
+        isOpen={monsterEditor !== null}
+        monster={monsterEditor?.monster ?? null}
+        onClose={() => setMonsterEditor(null)}
+        onSave={saveMonster}
+        spellLibrary={spellLibrary}
+        scope={monsterEditor?.scope}
+      />
       <ImagePickerModal
         isOpen={imagePickerOpen}
         onClose={() => setImagePickerOpen(false)}
@@ -1169,6 +1261,7 @@ export const EncounterCreator: React.FC<EncounterCreatorProps> = ({
         players={players}
         onApply={handleScaleApply}
       />
-    </motion.div>
+    </dialog>,
+    document.body,
   );
 };

@@ -1,3 +1,5 @@
+import { resolveAdventureStatBlocks } from './seed.ts';
+import { extractFiveToolsEncounters } from '../src/lib/fiveToolsEncounters.ts';
 import { Router } from 'express';
 import path from 'path';
 import fs from 'fs';
@@ -14,7 +16,6 @@ const ALLOWED_FETCH_HOSTS = new Set([
 export function createDndBeyondRouter(
   db: any,
   dbAvailable: boolean,
-  ensureMonstersInDb: (creatures: Array<{ name: string; source?: string }>) => Promise<number>,
 ) {
   const router = Router();
 
@@ -228,16 +229,42 @@ export function createDndBeyondRouter(
   }
 
   // ── Adventure import helpers ──
-  function extractCreatureRefs(text: string): Array<{ rawName: string; source?: string }> {
-    const refs: Array<{ rawName: string; source?: string }> = [];
-    const re = /\{@creature ([^|}]+)(?:\|([^|}]*))?/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null) refs.push({ rawName: m[1].trim(), source: m[2]?.trim() || undefined });
-    return refs;
-  }
-
   function cleanTags(text: string): string {
     return text.replace(/\{@[a-z]+ ([^|}]+)(?:\|[^}]*)?\}/g, '$1');
+  }
+
+  function collectAdventureMaps(chapters: any[], id: string) {
+    const maps = new Map<string, { name: string; url: string; player: boolean }>();
+    function visit(entries: unknown, chapterName: string) {
+      if (!Array.isArray(entries)) return;
+      let mapTitle = '';
+      for (const entry of entries) {
+        if (entry?.type === 'image' && (entry.imageType === 'map' || entry.imageType === 'mapPlayer')) {
+          const asset = entry.href?.path;
+          if (entry.href?.type !== 'internal' || typeof asset !== 'string' ||
+              !asset.toLowerCase().startsWith(`adventure/${id}/`) ||
+              !/^[a-z0-9_/. -]+\.(?:png|webp|jpe?g|avif)$/i.test(asset) || asset.split('/').includes('..')) continue;
+          const title = typeof entry.title === 'string' ? cleanTags(entry.title) : '';
+          const player = entry.imageType === 'mapPlayer';
+          if (!player) mapTitle = title;
+          const label = player && (!title || /^player version$/i.test(title))
+            ? `${mapTitle || chapterName} (Player version)`
+            : title || `${chapterName} map`;
+          const url = `https://5e.tools/img/${asset.split('/').map(encodeURIComponent).join('/')}`;
+          maps.set(url, { name: label, url, player });
+        }
+        visit(entry?.entries, chapterName);
+        visit(entry?.images, chapterName);
+      }
+    }
+
+    for (const chapter of chapters) visit(chapter.entries, chapter.name || 'Adventure');
+    const options = [...maps.values()];
+    const regionalMap = id === 'cos' ? options.find(map => !map.player && /^Map 2\.1: Barovia$/i.test(map.name)) : undefined;
+    return {
+      maps: options.map(({ name, url }) => ({ name, url })),
+      mapImage: regionalMap?.url ?? (options.length === 1 ? options[0].url : ''),
+    };
   }
 
   // ── Adventure parse-url ──
@@ -249,62 +276,16 @@ export function createDndBeyondRouter(
     const adventureId = hashMatch[1].toLowerCase();
     const chapterFilter = hashMatch[2] ?? null;
 
-    let adventureJson: any;
     try {
       const resp = await fetch(`https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data/adventure/adventure-${adventureId}.json`);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const payload = await resp.json();
-      adventureJson = { data: adventureChapters(payload, adventureId) };
-    } catch (e: any) { return res.status(502).json({ error: `Failed to fetch adventure data: ${e.message}` }); }
-
-    const encounters: Array<{ name: string; chapter: string; creatures: Array<{ rawName: string; count: number }> }> = [];
-
-    function walkEntries(entries: any[], chapterName: string, sectionName: string) {
-      if (!Array.isArray(entries)) return;
-      for (const entry of entries) {
-        if (!entry || typeof entry !== 'object') continue;
-        if (entry.type === 'encounter' && Array.isArray(entry.encounter)) {
-          encounters.push({ name: entry.name ?? sectionName, chapter: chapterName, creatures: entry.encounter.map((c: any) => ({ rawName: c.name ?? c, count: c.count ?? 1 })) });
-          continue;
-        }
-        const entryName: string = entry.name ?? '';
-        const isEncounterSection = /encounter/i.test(entryName);
-        const creatureRefs: Array<{ rawName: string; source?: string }> = [];
-        if (isEncounterSection) {
-          creatureRefs.push(...extractCreatureRefs([entry.caption, entry.colLabels].flat().filter(Boolean).join(' ')));
-          if (Array.isArray(entry.entries)) {
-            for (const sub of entry.entries) {
-              if (typeof sub === 'string') creatureRefs.push(...extractCreatureRefs(sub));
-              else if (sub?.entries) { for (const s of [sub.entries].flat()) { if (typeof s === 'string') creatureRefs.push(...extractCreatureRefs(s)); } }
-            }
-          }
-          if (creatureRefs.length > 0) {
-            const unique = Array.from(new Map(creatureRefs.map(r => [r.rawName, r])).values());
-            encounters.push({ name: entryName, chapter: chapterName, creatures: unique.map(r => ({ rawName: r.rawName, count: 1 })) });
-            continue;
-          }
-        }
-        if (Array.isArray(entry.entries)) walkEntries(entry.entries, chapterName, entryName || sectionName);
-        if (Array.isArray(entry.rows)) { for (const row of entry.rows) walkEntries(row, chapterName, sectionName); }
-      }
-    }
-
-    const adventureData = adventureJson.adventureData ?? [];
-    for (const block of adventureData) {
-      const chapters: any[] = block.data?.chapter ?? block.chapter ?? [];
-      for (let i = 0; i < chapters.length; i++) {
-        const chap = chapters[i];
-        if (chapterFilter) { const chapNum = parseInt(chapterFilter); if (!isNaN(chapNum) && i + 1 !== chapNum) continue; }
-        walkEntries(chap.entries ?? [], chap.name ?? `Chapter ${i + 1}`, chap.name ?? `Chapter ${i + 1}`);
-      }
-    }
-
-    const seen = new Set<string>();
-    const deduped = encounters.filter(e => { const key = `${e.chapter}::${e.name}`; if (seen.has(key)) return false; seen.add(key); return e.creatures.length > 0; });
-    const allRefs = extractCreatureRefs(JSON.stringify(adventureJson));
-    const uniqueCreatures = Array.from(new Map(allRefs.map(r => [r.rawName.toLowerCase(), r])).values());
-    await ensureMonstersInDb(uniqueCreatures.map(r => ({ name: r.rawName, source: r.source })));
-    res.json({ encounters: deduped });
+      const chapters = adventureChapters(await resp.json(), adventureId);
+      const index = chapterFilter ? parseInt(chapterFilter, 10) : null;
+      const encounters = chapters.flatMap((chapter, chapterIndex) =>
+        index === null || index === chapterIndex ? extractFiveToolsEncounters(chapter, `Chapter ${chapterIndex + 1}`, adventureId) : []);
+      const statBlocks = await resolveAdventureStatBlocks(encounters.flatMap(encounter => encounter.creatures));
+      res.json({ encounters, statBlocks });
+    } catch (e: any) { res.status(502).json({ error: `Failed to fetch adventure data: ${e.message}` }); }
   });
 
   // ── 5etools adventure list ──
@@ -344,14 +325,16 @@ export function createDndBeyondRouter(
       const meta = (indexData.adventure || []).find((a: any) => [a.id, a.source].some(value => typeof value === 'string' && value.toLowerCase() === id));
       const chapters = adventureChapters(contentData, id);
       let summary = '';
-      if (chapters[0]) {
-        const introEntries = chapters[0].entries || [];
-        const summarySection = introEntries.find((e: any) => e?.name === 'Adventure Summary');
+      const introduction = chapters.find(ch => /^introduction$/i.test(ch.name)) ?? chapters[0];
+      if (introduction) {
+        const introEntries = introduction.entries || [];
+        const summarySection = introEntries.find((e: any) => /^adventure (summary|overview)$/i.test(e?.name));
         summary = summarySection ? extractText(summarySection.entries || []) : extractText(introEntries);
       }
       res.json({
         meta: meta ? { id: meta.id, name: meta.name, author: meta.author, level: meta.level, published: meta.published, storyline: meta.storyline } : { id, name: id.toUpperCase() },
         summary,
+        ...collectAdventureMaps(chapters, id),
         chapters: chapters.map((ch: any, idx: number) => {
           const metaEntry = (meta?.contents || [])[idx];
           return { index: idx, name: ch.name, chapterNum: metaEntry?.ordinal?.identifier ?? null, type: metaEntry?.ordinal?.type ?? 'section' };
@@ -366,43 +349,6 @@ export function createDndBeyondRouter(
     const chapterIndex = parseInt((req.query.chapterIndex as string) || '0');
     if (!/^[a-z0-9_-]+$/i.test(rawId)) return res.status(400).json({ error: 'Enter a valid 5etools adventure ID.' });
     const id = rawId.toLowerCase();
-
-    function extractCreatureRefsFromObj(obj: any): Array<{ rawName: string; source?: string }> {
-      return extractCreatureRefs(typeof obj === 'string' ? obj : JSON.stringify(obj));
-    }
-
-    function extractEncounters(
-      entries: any[], chapterName: string, sectionName: string,
-      out: Array<{ name: string; chapter: string; creatures: Array<{ rawName: string; count: number }> }>
-    ) {
-      for (const entry of entries) {
-        if (!entry || typeof entry !== 'object') continue;
-        if (entry.type === 'encounter' && Array.isArray(entry.encounter)) {
-          out.push({ name: entry.name ?? sectionName, chapter: sectionName !== chapterName ? `${chapterName} — ${sectionName}` : chapterName, creatures: entry.encounter.map((c: any) => ({ rawName: c.name ?? c, count: c.count ?? 1 })) });
-          continue;
-        }
-        const entryName: string = entry.name ?? '';
-        const subEntries: any[] = Array.isArray(entry.entries) ? entry.entries : [];
-        if (entryName && (entry.type === 'entries' || entry.type === 'section')) {
-          const skipNames = new Set(['development', 'character advancement', 'story tracker', 'introduction', 'credits', 'conclusion', 'aftermath']);
-          const skipPrefixes = ["where's ", 'from ', 'leaving ', 'approaching ', 'guide from ', 'endelyn\'s escape', 'bargaining with', 'a tragedy', 'preparing for', 'meeting ', 'talking with ', 'encounter with ', 'dealing with '];
-          const nameLow = entryName.toLowerCase();
-          if (skipNames.has(nameLow) || skipPrefixes.some(p => nameLow.startsWith(p))) continue;
-          const creatureRefs = extractCreatureRefsFromObj(subEntries);
-          if (creatureRefs.length > 0) {
-            const isLikelyFight = creatureRefs.length > 1 || /encounter|random|boss|fight|combat/i.test(entryName) || /^[A-Z]\d+\./i.test(entryName);
-            if (!isLikelyFight) continue;
-            const hasNamedChildren = subEntries.some((s: any) => s?.name && extractCreatureRefsFromObj([s]).length > 0);
-            if (!hasNamedChildren || /^[A-Z]\d+\./i.test(entryName) || /encounter|random/i.test(entryName)) {
-              const unique = Array.from(new Map(creatureRefs.map(r => [r.rawName, r])).values());
-              out.push({ name: entryName, chapter: sectionName !== chapterName ? `${chapterName} — ${sectionName}` : chapterName, creatures: unique.map(r => ({ rawName: r.rawName, count: 1 })) });
-              continue;
-            }
-          }
-          extractEncounters(subEntries, chapterName, entryName || sectionName, out);
-        }
-      }
-    }
 
     try {
       const resp = await fetch(`https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data/adventure/adventure-${id}.json`);
@@ -421,15 +367,9 @@ export function createDndBeyondRouter(
         if (overviewParts.length >= 4) break;
       }
 
-      const rawEncounters: Array<{ name: string; chapter: string; creatures: Array<{ rawName: string; count: number }> }> = [];
-      extractEncounters(chapter.entries || [], chapter.name, chapter.name, rawEncounters);
-      const seen = new Set<string>();
-      const deduped = rawEncounters.filter(e => { const key = `${e.chapter}::${e.name}`; if (seen.has(key)) return false; seen.add(key); return e.creatures.length > 0; });
-
-      const chapterRefs = extractCreatureRefsFromObj(chapter);
-      const uniqueCreatures = Array.from(new Map(chapterRefs.map(r => [r.rawName.toLowerCase(), r])).values());
-      await ensureMonstersInDb(uniqueCreatures.map(r => ({ name: r.rawName, source: r.source })));
-      res.json({ name: chapter.name, overview: overviewParts.join('\n\n'), encounters: deduped });
+      const encounters = extractFiveToolsEncounters(chapter, undefined, id);
+      const statBlocks = await resolveAdventureStatBlocks(encounters.flatMap(encounter => encounter.creatures));
+      res.json({ name: chapter.name, overview: overviewParts.join('\n\n'), encounters, statBlocks });
     } catch (e: any) { res.status(502).json({ error: e.message }); }
   });
 

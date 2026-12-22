@@ -1,21 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Play, Square, Upload, Link, X, Music, Check, Library, Settings2, Search, Tag, Volume2, VolumeX, MoreHorizontal, ChevronRight, Youtube } from 'lucide-react';
+import { Play, Square, Upload, X, Music, Check, Settings2, Search, Tag, Volume2, VolumeX, MoreHorizontal, ChevronRight, Youtube } from 'lucide-react';
 import { Sound, Spell } from '../types';
-import { uuid } from '../lib/utils';
 import { CATEGORIES, categoryMeta, SoundCard, LibraryBrowser, CompactSoundList, DEFAULT_LIVE } from './soundboard';
 import type { LiveSettings } from './soundboard';
 import type { PlaybackInfo } from '../hooks/useSoundboard';
 
-interface AddFormState {
-  name: string;
-  url: string;
-  category: string;
-  spellId: string;
-  volume: number;
-  file: File | null;
-}
-
-const EMPTY_FORM: AddFormState = { name: '', url: '', category: 'custom', spellId: '', volume: 0.8, file: null };
+import { SoundImportDialog } from './soundboard/SoundImportDialog';
 
 const formatPlaybackTime = (seconds: number) => {
   const minutes = Math.floor(seconds / 60);
@@ -58,9 +48,6 @@ export const SoundboardScreen: React.FC<Props> = ({
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [isManageMode, setIsManageMode] = useState(false);
-  const [form, setForm] = useState<AddFormState>(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [showLibrary, setShowLibrary] = useState(false);
   const [search, setSearch] = useState('');
@@ -106,27 +93,6 @@ export const SoundboardScreen: React.FC<Props> = ({
     onSetVolume(sound.id, value);
     await onUpdate(sound.id, { volume: value });
   }, [onUpdate, onSetVolume]);
-
-  const handleSubmit = async () => {
-    if (!form.name.trim() || (!form.url.trim() && !form.file)) return;
-    setSaving(true);
-    const fd = new FormData();
-    fd.append('id', uuid());
-    fd.append('name', form.name.trim());
-    fd.append('category', form.category);
-    fd.append('tags', JSON.stringify([]));
-    fd.append('spellId', form.spellId);
-    fd.append('volume', String(form.volume));
-    if (form.file) {
-      fd.append('file', form.file);
-    } else {
-      fd.append('url', form.url.trim());
-    }
-    await onAdd(fd);
-    setForm(EMPTY_FORM);
-    setShowForm(false);
-    setSaving(false);
-  };
 
   const allCustomTags = useMemo(() => {
     const tags = new Set<string>();
@@ -240,12 +206,11 @@ export const SoundboardScreen: React.FC<Props> = ({
           )}
 
           <button
-            onClick={() => setShowLibrary(true)}
+            onClick={() => setShowForm(true)}
             className="flex items-center gap-2 px-4 py-2 bg-primary text-on-primary rounded-lg text-sm font-semibold hover:bg-primary/90 transition-all active:scale-95 shadow-lg shadow-primary/20"
           >
-            <Library className="w-4 h-4" />
-            <span className="hidden sm:inline">Import Library</span>
-            <span className="sm:hidden">Library</span>
+            <Upload className="w-4 h-4" aria-hidden="true" />
+            Import audio
           </button>
 
           <div className="relative" ref={overflowRef}>
@@ -257,13 +222,6 @@ export const SoundboardScreen: React.FC<Props> = ({
             </button>
             {showOverflow && (
               <div className="absolute right-0 top-full mt-1 w-44 bg-surface-container-highest border border-outline/15 rounded-xl shadow-2xl shadow-black/40 z-50 overflow-hidden">
-                <button
-                  onClick={() => { setShowForm(v => !v); setShowOverflow(false); }}
-                  className="flex items-center gap-2.5 w-full px-3 py-2.5 text-xs font-semibold text-on-surface hover:bg-white/5 transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5 text-outline" />
-                  Add Sound
-                </button>
                 <button
                   onClick={() => { setIsManageMode(v => !v); setShowOverflow(false); }}
                   className="flex items-center gap-2.5 w-full px-3 py-2.5 text-xs font-semibold text-on-surface hover:bg-white/5 transition-colors"
@@ -287,144 +245,9 @@ export const SoundboardScreen: React.FC<Props> = ({
         initialYtQuery={ytFallbackQuery}
       />
 
-      {/* Add form (Accordian-style) */}
       {showForm && (
-        <div className="bg-surface-container rounded-2xl p-6 border border-outline/10 space-y-5 animate-in slide-in-from-top duration-300">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-primary">
-              <Upload className="w-4 h-4" />
-              <h3 className="text-sm font-bold uppercase tracking-widest">Create New Sound</h3>
-            </div>
-            <button onClick={() => { setShowForm(false); setForm(EMPTY_FORM); }} className="p-2 text-outline/40 hover:text-outline transition-colors bg-white/5 rounded-full">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-            <div className="md:col-span-5 space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-headline uppercase tracking-widest text-outline ml-1">Sound Name</label>
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder="e.g. Fireball Blast"
-                  value={form.name}
-                  onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                  className="w-full bg-surface-container-high border border-outline/20 rounded-xl px-4 py-3 text-sm text-on-surface placeholder:text-outline/30 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-headline uppercase tracking-widest text-outline ml-1">Category</label>
-                  <select
-                    value={form.category}
-                    onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
-                    className="w-full bg-surface-container-high border border-outline/20 rounded-xl px-4 py-3 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all appearance-none cursor-pointer"
-                  >
-                    {CATEGORIES.filter(c => c.id !== 'all' && c.id !== 'favorites').map(c => (
-                      <option key={c.id} value={c.id}>{c.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-headline uppercase tracking-widest text-outline ml-1">Default Vol</label>
-                  <div className="flex items-center gap-3 bg-surface-container-high border border-outline/20 rounded-xl px-4 py-3">
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={form.volume}
-                      onChange={e => setForm(f => ({ ...f, volume: parseFloat(e.target.value) }))}
-                      className="flex-1 h-1.5 accent-primary cursor-pointer"
-                    />
-                    <span className="text-[10px] font-mono text-outline w-6 text-right">{Math.round(form.volume * 100)}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="md:col-span-7 space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-headline uppercase tracking-widest text-outline ml-1">Audio Source</label>
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <div className="flex-1 relative">
-                    <Link className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-outline/30" />
-                    <input
-                      type="url"
-                      placeholder="Paste URL (Dropbox, Discord, etc.)"
-                      value={form.url}
-                      disabled={!!form.file}
-                      onChange={e => setForm(f => ({ ...f, url: e.target.value }))}
-                      className="w-full bg-surface-container-high border border-outline/20 rounded-xl pl-11 pr-4 py-3 text-sm text-on-surface placeholder:text-outline/30 focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-40 transition-all"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-headline text-outline px-2">OR</span>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className={`flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold border transition-all whitespace-nowrap active:scale-95 ${
-                        form.file
-                          ? 'bg-primary/20 text-primary border-primary/40 ring-2 ring-primary/20'
-                          : 'bg-surface-container-high text-on-surface border-outline/20 hover:border-outline/40'
-                      }`}
-                    >
-                      <Upload className="w-4 h-4" />
-                      {form.file ? form.file.name.slice(0, 15) + (form.file.name.length > 15 ? '...' : '') : 'Upload File'}
-                    </button>
-                  </div>
-                  {form.file && (
-                    <button onClick={() => setForm(f => ({ ...f, file: null }))} className="p-3 text-outline/40 hover:text-error transition-colors bg-white/5 rounded-xl">
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="audio/*"
-                    className="hidden"
-                    onChange={e => {
-                      const f = e.target.files?.[0] ?? null;
-                      setForm(prev => ({ ...prev, file: f, url: f ? '' : prev.url }));
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-headline uppercase tracking-widest text-outline ml-1">Link to Spell <span className="opacity-40 italic">(Optional)</span></label>
-                <select
-                  value={form.spellId}
-                  onChange={e => setForm(f => ({ ...f, spellId: e.target.value }))}
-                  className="w-full bg-surface-container-high border border-outline/20 rounded-xl px-4 py-3 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all appearance-none cursor-pointer"
-                >
-                  <option value="">None — Not linked to a specific spell</option>
-                  {[...spells].sort((a,b) => a.name.localeCompare(b.name)).map(sp => (
-                    <option key={sp.id} value={sp.id}>{sp.name} (Level {sp.level})</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-3 pt-2 border-t border-outline/5 mt-2">
-            <button
-              onClick={() => { setShowForm(false); setForm(EMPTY_FORM); }}
-              className="px-6 py-2.5 bg-surface-container-highest text-on-surface rounded-xl text-sm font-bold hover:bg-white/10 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleSubmit}
-              disabled={saving || (!form.url.trim() && !form.file) || !form.name.trim()}
-              className="px-8 py-2.5 bg-primary text-on-primary rounded-xl text-sm font-bold hover:bg-primary/90 transition-all disabled:opacity-50 shadow-lg shadow-primary/20 active:scale-95"
-            >
-              {saving ? 'Creating...' : 'Create Sound'}
-            </button>
-          </div>
-        </div>
+        <SoundImportDialog onClose={() => setShowForm(false)} spells={spells} onAdd={onAdd}
+          onBrowseLibrary={() => { setShowForm(false); setShowLibrary(true); }} />
       )}
 
       {/* Search */}

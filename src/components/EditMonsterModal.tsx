@@ -10,6 +10,7 @@ interface EditMonsterModalProps {
   monster: MonsterTemplate | null;
   onSave: (updated: MonsterTemplate) => void;
   spellLibrary?: Spell[];
+  scope?: 'library' | 'roster';
 }
 
 export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
@@ -18,6 +19,7 @@ export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
   monster,
   onSave,
   spellLibrary = [],
+  scope,
 }) => {
   const [formData, setFormData] = useState<MonsterTemplate | null>(null);
   const [showCrBanner, setShowCrBanner] = useState(false);
@@ -30,11 +32,14 @@ export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
     if (monster) {
       setFormData({ 
         ...monster,
+        avatar: monster.avatar ?? monster.image,
         actions: monster.actions || [],
         abilities: monster.abilities || [],
         spells: monster.spells || [],
         tags: monster.tags || [],
       });
+      setSpellSearch('');
+      setShowSpellLibrary(false);
       setPrevCr(monster.cr ?? '');
       setShowCrBanner(false);
       setAutoFilled({ hp: false, ac: false });
@@ -138,13 +143,17 @@ export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
     setPrevCr(targetCr);
   };
 
+  const heading = scope === 'roster' ? 'Edit encounter monster' : scope === 'library' ? 'Edit library monster' : 'Edit Monster';
+  const saveLabel = scope === 'roster' ? 'Apply to this monster' : scope === 'library' ? 'Save to library' : 'Save Monster';
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`Edit Monster: ${formData.name}`}>
+    <Modal isOpen={isOpen} onClose={onClose} title={`${heading}: ${formData.name}`}>
       <div className="space-y-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1">
             <label className="text-xs font-bold text-outline uppercase tracking-widest">Name</label>
             <input
+              aria-label="Name"
               className="w-full bg-surface-container-high border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-primary/50"
               value={formData.name}
               onChange={e => setFormData({ ...formData, name: e.target.value })}
@@ -153,6 +162,7 @@ export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
           <div className="space-y-1">
             <label className="text-xs font-bold text-outline uppercase tracking-widest">CR</label>
             <input
+              aria-label="CR"
               className="w-full bg-surface-container-high border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-primary/50"
               value={formData.cr}
               onChange={e => {
@@ -177,7 +187,7 @@ export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
             <input
               className="flex-1 bg-surface-container-high border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-primary/50"
               value={formData.avatar || ''}
-              onChange={e => setFormData({ ...formData, avatar: e.target.value })}
+              onChange={e => setFormData({ ...formData, avatar: e.target.value, image: e.target.value })}
               placeholder="https://..."
             />
           </div>
@@ -211,6 +221,7 @@ export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
           <div className="space-y-1">
             <label className="text-xs font-bold text-outline uppercase tracking-widest">HP</label>
             <input
+              aria-label="HP"
               type="number"
               className={`w-full bg-surface-container-high border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-primary/50${autoFilled.hp ? ' ring-2 ring-blue-500/50' : ''}`}
               value={formData.hp}
@@ -223,6 +234,7 @@ export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
           <div className="space-y-1">
             <label className="text-xs font-bold text-outline uppercase tracking-widest">AC</label>
             <input
+              aria-label="AC"
               type="number"
               className={`w-full bg-surface-container-high border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-primary/50${autoFilled.ac ? ' ring-2 ring-blue-500/50' : ''}`}
               value={formData.ac}
@@ -235,6 +247,7 @@ export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
           <div className="space-y-1">
             <label className="text-xs font-bold text-outline uppercase tracking-widest">Speed</label>
             <input
+              aria-label="Speed"
               className="w-full bg-surface-container-high border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-primary/50"
               value={formData.speed}
               onChange={e => setFormData({ ...formData, speed: e.target.value })}
@@ -267,7 +280,7 @@ export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
           ))}
         </div>
 
-        <div className="space-y-1">
+        {scope !== 'roster' && <div className="space-y-1">
           <label className="text-xs font-bold text-outline uppercase tracking-widest">Skills</label>
           <input
             className="w-full bg-surface-container-high border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-primary/50"
@@ -275,7 +288,7 @@ export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
             onChange={e => setFormData({ ...formData, skills: e.target.value })}
             placeholder="e.g. Perception +5, Stealth +7"
           />
-        </div>
+        </div>}
 
         <div className="space-y-1">
           <label className="text-xs font-bold text-outline uppercase tracking-widest">Tags</label>
@@ -469,10 +482,11 @@ export const EditMonsterModal: React.FC<EditMonsterModalProps> = ({
             Cancel
           </button>
           <button
-            onClick={() => onSave(formData)}
-            className="flex-1 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-bold flex items-center justify-center gap-2 transition-all hover:opacity-90 active:scale-95"
+            disabled={!formData.name.trim()}
+            onClick={() => onSave({ ...formData, name: formData.name.trim() })}
+            className="flex-1 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-bold flex items-center justify-center gap-2 transition-all hover:opacity-90 active:scale-95 disabled:opacity-50"
           >
-            <Save className="w-4 h-4" /> Save Monster
+            <Save className="w-4 h-4" /> {saveLabel}
           </button>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Search, RefreshCw, ChevronDown, Image as ImageIcon, Check, Settings, ChevronRight, BookOpen } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -18,7 +19,7 @@ interface Scene {
 
 interface Props {
   onStageEntities: (entities: MappedEntity[], campaignName?: string) => void;
-  onImportScene?: (scene: { name: string; backgroundImg: string }) => void;
+  onImportScene?: (scene: { name: string; backgroundImg: string }) => void | Promise<void>;
   onImportEncounters?: (encounters: ParsedEncounter[], worldName?: string) => void;
   currentEncounterId?: string | null;
 }
@@ -93,6 +94,8 @@ export const FoundryImport: React.FC<Props> = ({ onStageEntities, onImportScene,
       setConnectStatus('ok');
       setShowConfig(false);
     } catch {
+      setWorlds([]);
+      setSelectedWorld('');
       setConnectStatus('error');
       setConnectError('Could not read Foundry data at that path');
     }
@@ -390,10 +393,19 @@ export const FoundryImport: React.FC<Props> = ({ onStageEntities, onImportScene,
     }
   };
 
-  const handleApplyScene = (scene: Scene) => {
-    if (!onImportScene) return;
-    onImportScene({ name: scene.name, backgroundImg: scene.backgroundImg });
-    setAppliedSceneId(scene.id);
+  const [applyingSceneId, setApplyingSceneId] = useState<string | null>(null);
+  const handleApplyScene = async (scene: Scene) => {
+    if (!onImportScene || applyingSceneId) return;
+    setError('');
+    setApplyingSceneId(scene.id);
+    try {
+      await onImportScene({ name: scene.name, backgroundImg: scene.backgroundImg });
+      setAppliedSceneId(scene.id);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not apply the scene.');
+    } finally {
+      setApplyingSceneId(null);
+    }
   };
 
   return (
@@ -462,12 +474,28 @@ export const FoundryImport: React.FC<Props> = ({ onStageEntities, onImportScene,
         )}
       </div>
 
+      {worlds.length === 0 && (
+        <div className="rounded-lg border border-outline-variant p-4 text-sm">
+          {connectStatus === 'connecting' ? <p role="status">Reading Foundry worlds…</p> : (
+            <>
+              <p>{connectStatus === 'ok' ? 'No worlds found in the selected data folder.' : 'Connect to a Foundry data folder to choose a world.'}</p>
+              <Link to="/settings#foundry" className="mt-2 inline-flex min-h-11 items-center font-semibold text-primary">Open Foundry settings</Link>
+            </>
+          )}
+        </div>
+      )}
+      {worlds.length > 0 && <>
       {/* World selector */}
       <div className="flex gap-2">
         <div className="relative flex-1">
           <select
             value={selectedWorld}
-            onChange={e => setSelectedWorld(e.target.value)}
+            aria-label="Foundry world"
+            onChange={e => {
+              setSelectedWorld(e.target.value);
+              setAppliedSceneId(null);
+              setError('');
+            }}
             className="w-full appearance-none bg-surface-container-low border border-white/10 rounded-lg px-3 py-2 text-sm text-on-surface focus:outline-none focus:border-primary transition-colors pr-8"
           >
             {worlds.map(w => <option key={w.id} value={w.id}>{w.title}</option>)}
@@ -925,7 +953,7 @@ export const FoundryImport: React.FC<Props> = ({ onStageEntities, onImportScene,
                   </div>
                   <button
                     onClick={() => handleApplyScene(scene)}
-                    disabled={!onImportScene}
+                    disabled={!onImportScene || applyingSceneId !== null}
                     className={cn(
                       'shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all disabled:opacity-30',
                       appliedSceneId === scene.id
@@ -933,7 +961,7 @@ export const FoundryImport: React.FC<Props> = ({ onStageEntities, onImportScene,
                         : 'bg-primary/20 text-primary border border-primary/30 hover:bg-primary/30'
                     )}
                   >
-                    {appliedSceneId === scene.id ? <><Check className="w-3 h-3" /> Applied</> : 'Apply'}
+                    {appliedSceneId === scene.id ? <><Check className="w-3 h-3" /> Applied</> : applyingSceneId === scene.id ? 'Applying…' : 'Apply background'}
                   </button>
                 </div>
               ))
@@ -941,6 +969,7 @@ export const FoundryImport: React.FC<Props> = ({ onStageEntities, onImportScene,
           </div>
         </>
       )}
+      </>}
     </div>
   );
 };

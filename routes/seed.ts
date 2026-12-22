@@ -125,6 +125,81 @@ async function fetchBestiaryFile(filename: string): Promise<any[]> {
   } catch { bestiaryCache.set(filename, []); return []; }
 }
 
+async function resolveBestiaryCopy(entry: any, seen = new Set<string>()): Promise<any> {
+  const copy = entry._copy;
+  if (!copy) return entry;
+  const key = `${entry.source}:${entry.name}`;
+  if (seen.has(key) || typeof copy.source !== 'string' || typeof copy.name !== 'string') return undefined;
+  const source = copy.source.toLowerCase();
+  if (!Object.hasOwn(SOURCE_TO_FILE, source)) return undefined;
+  const book = await fetchBestiaryFile(SOURCE_TO_FILE[source]);
+  const matches = book.filter(row => row.name?.toLowerCase() === copy.name.toLowerCase() && row.source?.toLowerCase() === source);
+  if (matches.length !== 1) return undefined;
+  const base = await resolveBestiaryCopy(matches[0], new Set([...seen, key]));
+  if (!base) return undefined;
+  const combined = { ...base, ...entry };
+  const entryFields = ['trait', 'action', 'reaction', 'bonus', 'legendary', 'mythic', 'variant', 'spellcasting'];
+  for (const [field, operations] of Object.entries(copy._mod ?? {})) {
+    for (const operation of Array.isArray(operations) ? operations : [operations]) {
+      if (operation?.mode === 'replaceTxt' && typeof operation.replace === 'string' && typeof operation.with === 'string') {
+        const expression = new RegExp(operation.replace, operation.flags?.includes('i') ? 'gi' : 'g');
+        const replacement = operation.with;
+        function replaceText(value: any): any {
+          if (typeof value === 'string') return value.replace(expression, replacement);
+          if (Array.isArray(value)) return value.map(replaceText);
+          if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, text]) => [name, replaceText(text)]));
+          return value;
+        }
+        for (const target of field === '*' ? entryFields : [field]) {
+          if (combined[target] !== undefined) combined[target] = replaceText(combined[target]);
+        }
+      } else if (operation?.mode === 'appendArr' && operation.items != null
+        && (combined[field] === undefined || Array.isArray(combined[field]))) {
+        combined[field] = [...(combined[field] ?? []), ...[operation.items].flat()];
+      } else if (operation?.mode === 'removeArr' && Array.isArray(combined[field]) && operation.names) {
+        const names = new Set([operation.names].flat());
+        combined[field] = combined[field].filter((row: any) => !names.has(row.name));
+      } else {
+        return undefined;
+      }
+    }
+  }
+  return combined;
+}
+
+// Resolve only an explicitly named stat block from its own book. These
+// templates are used for encounter review and are never inserted into SQLite.
+export async function resolveAdventureStatBlocks(creatures: Array<{ rawName: string; source?: string }>) {
+  const sources = [...new Set(creatures.flatMap(creature => creature.source ? [creature.source.toLowerCase()] : []))];
+  const books = new Map(await Promise.all(sources.map(async source => {
+    const file = Object.hasOwn(SOURCE_TO_FILE, source) ? SOURCE_TO_FILE[source] : undefined;
+    return [source, file ? await fetchBestiaryFile(file) : []] as const;
+  })));
+  const seen = new Set<string>();
+  const templates = await Promise.all(creatures.map(async creature => {
+    const source = creature.source?.trim().toLowerCase();
+    if (!source) return [];
+    const name = creature.rawName.trim().toLowerCase();
+    const key = `${source}:${name}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const matches = (books.get(source) ?? []).filter(entry =>
+      entry.name?.trim().toLowerCase() === name && entry.source?.toLowerCase() === source);
+    if (matches.length !== 1) return [];
+    try {
+      const resolved = await resolveBestiaryCopy(matches[0]);
+      const firstAc = resolved?.ac?.[0];
+      if (!Number.isFinite(resolved?.hp?.average) || !Number.isFinite(typeof firstAc === 'number' ? firstAc : firstAc?.ac)
+        || !['str', 'dex', 'con', 'int', 'wis', 'cha'].every(ability => Number.isFinite(resolved[ability]))) return [];
+      const template = seedTransformMonster(resolved);
+      return [{ ...template, id: `adventure:${key}`, image: template.avatar }];
+    } catch {
+      return [];
+    }
+  }));
+  return templates.flat();
+}
+
 function seedSpellTime(time: any[]): string {
   if (!time?.length) return '1 action';
   const t = time[0];

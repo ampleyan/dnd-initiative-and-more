@@ -363,7 +363,8 @@ export interface Sound {
 export interface CampaignImportInput {
   name: string;
   description?: string;
-  chapters?: { name: string; encounters: Encounter[] }[];
+  mapImage?: string;
+  chapters?: { name: string; notes?: string; encounters: Encounter[] }[];
   encounters?: Encounter[];
   players?: Partial<Player>[];
 }
@@ -394,6 +395,8 @@ export interface FolderSettings {
 
 export interface ParsedCreature {
   rawName: string;
+  source?: string;
+  strictMatch?: boolean;
   count: number;
   matchedId?: string;
   matchedName?: string;
@@ -402,6 +405,7 @@ export interface ParsedCreature {
 
 export interface ParsedEncounter {
   id?: string;
+  requiresReview?: boolean;
   name: string;
   chapter?: string;
   creatures: ParsedCreature[];

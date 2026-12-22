@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence, Reorder, useDragControls } from 'motion/react';
 import type { DragControls } from 'motion/react';
 import { Users, Save, Square, Monitor, ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, Play, Edit2, Heart, UserPlus, Swords, Sparkles, AlertTriangle, Plus, Trash2, Music, Undo2, Redo2, MoreHorizontal, Coffee, CloudRain, SlidersHorizontal, Tag, Check, EyeOff, ChevronUp, ChevronDown } from 'lucide-react';
@@ -124,22 +125,22 @@ const ResetDbPanel: React.FC = () => {
   };
 
   return (
-    <div className="rounded-2xl bg-surface-container-low p-5 space-y-3">
+    <div className="space-y-3 rounded-xl border border-error/30 bg-surface-container-low p-4">
       <div className="flex items-center gap-2">
         <Trash2 className="w-4 h-4 text-red-400" />
-        <h3 className="text-sm font-bold text-on-surface">Danger Zone</h3>
+        <h3 className="text-base font-bold text-on-surface">Database reset</h3>
       </div>
       <p className="text-xs text-on-surface-variant leading-relaxed">
-        Reset the database — removes all encounters, monsters, spells, players, campaigns and sounds.
-        User accounts and integration settings (Hue, HA) are preserved.
+        Removes campaigns, sessions, encounters, characters, monsters, spells, class features, and sounds. User accounts and app settings are preserved.
       </p>
       {done ? (
         <p className="text-xs text-emerald-400 font-bold">✓ Database cleared — reloading…</p>
       ) : confirm ? (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-red-400 font-bold flex-1">Are you sure? This cannot be undone.</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-36 text-sm text-error font-bold flex-1">Are you sure? This cannot be undone.</span>
           <button
             onClick={() => setConfirm(false)}
+            disabled={loading}
             className="px-3 py-1.5 rounded-lg text-xs font-bold bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors"
           >
             Cancel
@@ -149,16 +150,16 @@ const ResetDbPanel: React.FC = () => {
             disabled={loading}
             className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 text-white hover:bg-red-500 disabled:opacity-50 transition-colors flex items-center gap-1.5"
           >
-            {loading ? 'Resetting…' : 'Yes, reset everything'}
+            {loading ? 'Resetting…' : 'Reset database now'}
           </button>
         </div>
       ) : (
         <button
           onClick={() => setConfirm(true)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-red-500/30 text-red-400 hover:bg-red-500/10 transition-colors"
+          className="flex min-h-11 items-center gap-2 rounded-lg border border-error/40 px-3 text-sm font-bold text-error hover:bg-error/10"
         >
           <Trash2 className="w-3.5 h-3.5" />
-          Reset Database
+          Reset database
         </button>
       )}
     </div>
@@ -207,9 +208,9 @@ interface MainContentProps {
   handleDeleteMonster: (id: string) => void;
   handleDeleteAllMonsters: () => void;
   handleRemovePlayer: (id: string) => Promise<void>;
-  handleImportMonsters: (monsters: MonsterTemplate[]) => void;
-  handleImportSpells: (spells: Spell[]) => void;
-  handleImportEncounters: (encounters: Encounter[]) => void;
+  handleImportMonsters: (monsters: MonsterTemplate[], stayOnPage?: boolean) => void | Promise<void>;
+  handleImportSpells: (spells: Spell[], stayOnPage?: boolean) => void | Promise<void>;
+  handleImportEncounters: (encounters: Encounter[], stayOnPage?: boolean) => void | Promise<void>;
   players: Player[];
   onImportPlayer: (dndBeyondId: string, cobaltSession?: string) => Promise<any>;
   onCreatePlayer?: (data: Partial<Player>) => Promise<Player>;
@@ -217,7 +218,7 @@ interface MainContentProps {
   onRemovePlayer: (id: string) => Promise<void>;
   setActiveTab: (tab: 'dashboard' | 'monsters' | 'players' | 'encounters' | 'spells' | 'archive' | 'settings' | 'import' | 'campaigns' | 'abilities' | 'soundboard') => void;
   classFeatures?: ClassFeature[];
-  onImportClassFeatures?: (features: ClassFeature[]) => void;
+  onImportClassFeatures?: (features: ClassFeature[]) => void | Promise<void>;
   currentUser?: AuthUser | null;
   onLogout?: () => void;
   campaigns?: Campaign[];
@@ -229,6 +230,9 @@ interface MainContentProps {
   classFeaturesStatus?: 'loading' | 'ready' | 'error';
   sessions?: Session[];
   onSelectCampaign?: (id: string) => void;
+  onChangeDashboardCampaign?: (id: string) => void;
+  onResumeDashboardEncounter?: (id: string) => void;
+  onOpenDashboardSessionBoard?: () => void;
   onBackToCampaigns?: () => void;
   onCreateCampaign?: (name: string, description: string, mapImage?: string) => Promise<void>;
   onUpdateCampaign?: (id: string, updates: Partial<Pick<Campaign, 'name' | 'description' | 'mapImage'>>) => Promise<void>;
@@ -237,12 +241,12 @@ interface MainContentProps {
   onDeleteSession?: (id: string) => Promise<void>;
   onUpdateSession?: (id: string, updates: Partial<Pick<Session, 'name' | 'date' | 'notes'>>) => Promise<void>;
   onAssignEncounter?: (encounterId: string, sessionId: string | null) => Promise<void>;
-  onLoadSessions?: (campaignId: string) => Promise<void>;
+  onLoadSessions?: (campaignId: string) => Promise<boolean | void>;
   onOpenEncounter?: (enc: Encounter) => void;
   onUpdateEncounter?: (id: string, updates: Partial<Encounter>) => Promise<void>;
   handlePrevTurn: () => void;
   handleNextTurn: () => void;
-  handleNewEncounter: () => void;
+  handleNewEncounter: (keepRoute?: boolean) => void;
   handleMoveCombatant: (id: string, direction: 'up' | 'down') => void;
   handleReorderCombatants: (newOrderIds: string[]) => void;
   handleUpdateCombatant: (updated: Combatant, options?: CombatantUpdateOptions) => void;
@@ -277,9 +281,8 @@ interface MainContentProps {
   onToggleHueEffect?: (name: HueEffectName, v: boolean) => void;
   onToggleHueTarget?: (name: HueEffectName, target: 'players' | 'monsters', v: boolean) => void;
   onUseSpellFromLibrary?: (actor: Combatant, action: import('../types').MonsterAction) => void;
-  onDeleteEncounters?: (ids: string[]) => void;
+  onDeleteEncounters?: (ids: string[]) => Promise<boolean>;
   onImportCampaign?: (input: CampaignImportInput) => Promise<void>;
-  onImportAdventureAsCampaign?: (name: string, description: string, chapters: Array<{ name: string; encounters: Encounter[] }>) => Promise<void>;
   sounds?: import('../types').Sound[];
   onAddSound?: (data: FormData) => Promise<void>;
   onUpdateSound?: (id: string, patch: Partial<Pick<import('../types').Sound, 'name' | 'category' | 'tags' | 'spellId' | 'volume' | 'isFavorite'>>) => Promise<void>;
@@ -303,7 +306,7 @@ interface MainContentProps {
   onSpatialChannelsChange?: (count: 2 | 6) => void;
   displayPreferences?: { showOrderInName: boolean; visibleInlineActions: string[] };
   onDisplayPreferencesChange?: (preferences: { showOrderInName: boolean; visibleInlineActions: string[] }) => void;
-  onImportScene?: (scene: { name: string; backgroundImg: string }) => void;
+  onImportScene?: (scene: { name: string; backgroundImg: string }) => void | Promise<void>;
   encounterNotes?: EncounterNotes;
   onUpdateNotes?: (notes: EncounterNotes) => void;
   onSwitchSidebarToNotes?: () => void;
@@ -407,6 +410,9 @@ export const MainContent: React.FC<MainContentProps> = ({
   classFeaturesStatus,
   sessions,
   onSelectCampaign,
+  onChangeDashboardCampaign,
+  onResumeDashboardEncounter,
+  onOpenDashboardSessionBoard,
   onBackToCampaigns,
   onCreateCampaign,
   onCampaignAssignment,
@@ -422,7 +428,6 @@ export const MainContent: React.FC<MainContentProps> = ({
   onUpdateEncounter,
   onUseSpellFromLibrary,
   onDeleteEncounters,
-  onImportAdventureAsCampaign,
   onImportCampaign,
   classFeatures,
   onImportClassFeatures,
@@ -1006,6 +1011,13 @@ export const MainContent: React.FC<MainContentProps> = ({
                 <div className="flex gap-2 flex-wrap items-center justify-end">
                   {isEncounterActive && toolbarContent}
                   {!isEncounterActive && (
+                    <button type="button" onClick={() => setIsEncounterCreatorOpen(true)}
+                      className="flex min-h-11 items-center gap-2 rounded-lg border border-outline-variant px-3 text-sm font-semibold text-on-surface hover:bg-surface-container-high">
+                      <Edit2 className="size-4" aria-hidden="true" />
+                      Edit encounter
+                    </button>
+                  )}
+                  {!isEncounterActive && (
                     <button
                       onClick={() => setIsInitiativeModalOpen(true)}
                       className="flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-bold text-on-primary transition-colors hover:bg-primary-container"
@@ -1070,10 +1082,6 @@ export const MainContent: React.FC<MainContentProps> = ({
                           Clear all conditions
                         </ConfirmButton>
                         <div className="my-1 h-px bg-outline-variant/40" />
-                        <button onClick={() => { setIsEncounterCreatorOpen(true); close(); }} className={item}>
-                          <Edit2 className={icon} aria-hidden="true" />
-                          Edit encounter
-                        </button>
                         {isEncounterActive && (
                           <button onClick={() => { setIsInitiativeModalOpen(true); close(); }} className={item}>
                             <Users className={icon} aria-hidden="true" />
@@ -1085,6 +1093,13 @@ export const MainContent: React.FC<MainContentProps> = ({
                           Save encounter
                         </button>
                         <div className="my-1 h-px bg-outline-variant/40" />
+                        {!isEncounterActive && onDeleteEncounters && (
+                          <button type="button" className={cn(item, 'text-error')}
+                            onClick={() => { close(); void onDeleteEncounters([currentEncounterId]); }}>
+                            <Trash2 className={icon} aria-hidden="true" />
+                            Delete encounter
+                          </button>
+                        )}
                         {optionalFeatures.playerViewTools && (
                           <button onClick={() => { window.open(`${window.location.origin}/player/${currentEncounterId}`, '_blank', 'noopener'); close(); }} className={item}>
                             <Monitor className={icon} aria-hidden="true" />
@@ -1414,13 +1429,23 @@ export const MainContent: React.FC<MainContentProps> = ({
               savedEncounters={savedEncounters}
               players={players}
               campaigns={campaigns}
-              activeCampaignId={activeCampaignId}
+              activeCampaignId={activeCampaignId ?? preferredCampaignId}
               sessions={sessions}
               activeSoundCount={soundPlayingIds?.size}
               hasAmbientMusic={Boolean(activeYoutubeUrl)}
               isMusicPaused={isMusicPaused}
               setActiveTab={setActiveTab}
-              setIsEncounterCreatorOpen={setIsEncounterCreatorOpen}
+              onNewEncounter={campaignId => {
+                if (campaignId && onNewCampaignEncounter) onNewCampaignEncounter(campaignId);
+                else {
+                  handleNewEncounter(true);
+                  setIsEncounterCreatorOpen(true);
+                }
+              }}
+              onChangeCampaign={onChangeDashboardCampaign}
+              onResumeEncounter={onResumeDashboardEncounter}
+              onLoadSessions={onLoadSessions}
+              onOpenSessionBoard={onOpenDashboardSessionBoard}
               onSelectCampaign={onSelectCampaign}
               handleLoadEncounter={handleLoadEncounter}
               onUpdateSession={onUpdateSession}
@@ -1514,7 +1539,6 @@ export const MainContent: React.FC<MainContentProps> = ({
               spells={spells}
               classFeatures={classFeatures ?? []}
               onImportEncountersFromAdventure={handleImportEncounters}
-              onImportAdventureAsCampaign={onImportAdventureAsCampaign}
               onImportCampaign={onImportCampaign}
               onImportClassFeatures={onImportClassFeatures}
               existingEncounters={savedEncounters}
@@ -1556,13 +1580,14 @@ export const MainContent: React.FC<MainContentProps> = ({
                       />
                     </div>
                   </details>
-                  <details className="rounded-2xl border border-outline-variant/20 bg-surface-container-low overflow-hidden">
+                  <details id="foundry" open={window.location.hash === '#foundry' || undefined} className="rounded-2xl border border-outline-variant/20 bg-surface-container-low overflow-hidden">
                     <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-3 px-5 py-4">
                       <span className="text-sm font-bold text-on-surface">Foundry VTT</span>
                       <span className="text-xs text-on-surface-variant">Configure or test</span>
                     </summary>
                     <div className="border-t border-outline-variant/10 p-4">
                       <FoundrySettingsPanel />
+                      <Link to="/import?source=foundry" className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-outline-variant px-3 text-sm font-semibold">Import from Foundry</Link>
                     </div>
                   </details>
                   <HomeAssistantSettingsPanel enabled={haEnabled ?? false} onToggleEnabled={onToggleHa ?? (() => {})} />
@@ -1586,10 +1611,7 @@ export const MainContent: React.FC<MainContentProps> = ({
                   <summary className="cursor-pointer px-4 py-3 text-sm font-bold">Maintenance</summary>
                   <MonsterTraitRepair />
                 </details>
-                <details className="rounded-2xl border border-red-500/30 bg-red-500/[0.03] overflow-hidden">
-                  <summary className="cursor-pointer select-none px-4 py-3 text-sm font-bold text-red-400">Danger Zone</summary>
-                  <div className="border-t border-red-500/15 p-4"><ResetDbPanel /></div>
-                </details>
+                {currentUser?.role === 'admin' && <ResetDbPanel />}
               </section>
             </div>
           )}
@@ -1630,14 +1652,18 @@ export const MainContent: React.FC<MainContentProps> = ({
               players={players}
               allEncounters={savedEncounters}
               isEncounterActive={isEncounterActive}
-              currentEncounterName={encounterName}
+              currentEncounterId={currentEncounterId}
+              onOpenSessionBoard={onOpenDashboardSessionBoard}
               onBack={onBackToCampaigns ?? (() => {})}
               onCreateSession={onCreateSession ?? (async () => {})}
               onDeleteSession={onDeleteSession ?? (async () => {})}
+              onDeleteCampaign={onDeleteCampaign}
+              onDeleteEncounters={onDeleteEncounters}
+              onDeleteCharacter={onRemovePlayer}
               onUpdateSession={onUpdateSession ?? (async () => {})}
               onUpdateCampaign={onUpdateCampaign ?? (async () => {})}
               onAssignEncounter={onAssignEncounter ?? (async () => {})}
-              onLoadSessions={onLoadSessions ?? (async () => {})}
+              onLoadSessions={onLoadSessions}
               onOpenEncounter={onOpenEncounter ?? (() => {})}
               onUpdateEncounter={onUpdateEncounter ?? (async () => {})}
               sounds={sounds ?? []}

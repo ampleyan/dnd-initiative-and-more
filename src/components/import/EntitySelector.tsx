@@ -12,8 +12,10 @@ interface EntitySelectorProps {
   classFeatures: ClassFeature[];
   existingEncounters: Encounter[];
   players: Player[];
-  onImport: (monsters: MonsterTemplate[], spells: Spell[], encounters: Encounter[], features: ClassFeature[], players: Player[]) => Promise<void> | void;
+  onImport?: (monsters: MonsterTemplate[], spells: Spell[], encounters: Encounter[], features: ClassFeature[], players: Player[]) => Promise<void> | void;
   onClear: () => void;
+  onImportEntity?: (entity: MappedEntity) => Promise<void>;
+  preferCampaign?: boolean;
   onImportCampaign?: (input: CampaignImportInput) => Promise<void>;
   suggestedCampaignName?: string;
 }
@@ -63,6 +65,8 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
   existingEncounters,
   players,
   onImport,
+  onImportEntity,
+  preferCampaign = false,
   onImportCampaign,
   suggestedCampaignName,
   onClear,
@@ -70,9 +74,15 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isReviewing, setIsReviewing] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
-  const [importToCampaign, setImportToCampaign] = useState(false);
+  const [importToCampaign, setImportToCampaign] = useState(preferCampaign);
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const [result, setResult] = useState('');
   const [campaignName, setCampaignName] = useState('');
   const [importError, setImportError] = useState('');
+
+  useEffect(() => {
+    if (preferCampaign) setImportToCampaign(true);
+  }, [preferCampaign]);
 
   useEffect(() => {
     if (suggestedCampaignName) {
@@ -115,7 +125,8 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
     () => reviewImportEntities(selectedEntities, { monsters, spells, encounters: existingEncounters, features: classFeatures, players }),
     [selectedEntities, monsters, spells, existingEncounters, classFeatures, players],
   );
-  const unresolvedChoices = review.items.filter(item => item.action === 'needs-choice' && !choices[item.entity.id]).length;
+  const unresolvedChoices = review.items.filter(item => item.action === 'needs-choice' && !choices[item.entity.id] &&
+    !savedIds.has(item.entity.id) && (!importToCampaign || item.entity.type === 'Encounter' || item.entity.type === 'Player')).length;
 
   const getEffectiveAction = (action: ImportReviewAction, id: string): ImportReviewAction => {
     return action === 'needs-choice' ? choices[id] ?? action : action;
@@ -127,13 +138,14 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
   }, { create: 0, update: 0, skip: 0, invalid: 0, 'needs-choice': 0 });
 
   const actionable = review.items.filter(item => {
+    if (savedIds.has(item.entity.id) || (importToCampaign && item.entity.type !== 'Encounter' && item.entity.type !== 'Player')) return false;
     const action = getEffectiveAction(item.action, item.entity.id);
     return action === 'create' || action === 'update';
   });
   const hasCampaignRecords = selectedEntities.some(entity => entity.type === 'Encounter' || entity.type === 'Player');
-  const hasLibraryRecords = actionable.some(({ entity }) => entity.type !== 'Encounter' && entity.type !== 'Player');
+  const hasLibraryRecords = selectedEntities.some(entity => entity.type !== 'Encounter' && entity.type !== 'Player');
   const campaignImportBlocked = Boolean(importToCampaign && onImportCampaign &&
-    (!campaignName.trim() || hasLibraryRecords || !actionable.length));
+    (!campaignName.trim() || !actionable.length));
 
   const toggleEntity = (id: string) => {
     setSelectedIds(previous => {
@@ -145,13 +157,16 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
 
   const handleConfirmImport = async () => {
     if (isImporting || unresolvedChoices > 0 || campaignImportBlocked) return;
-    const approved = review.items.filter(item => {
+    const approved = actionable.map(item => {
       const action = getEffectiveAction(item.action, item.entity.id);
-      return action === 'create' || action === 'update';
-    }).map(item => item.entity);
+      if (action !== 'update' || !item.matchingId) return item.entity;
+      return { ...item.entity, data: { ...item.entity.data, id: item.matchingId } };
+    });
+
 
     setIsImporting(true);
     setImportError('');
+    setResult('');
     try {
       if (importToCampaign && onImportCampaign) {
         await onImportCampaign({
@@ -163,7 +178,24 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
           }),
         });
         onClear();
-      } else await onImport(
+      } else if (onImportEntity) {
+        const failures: string[] = [];
+        const completed: string[] = [];
+        for (const entity of approved) {
+          try {
+            await onImportEntity(entity);
+            completed.push(entity.id);
+          } catch (error) {
+            failures.push(`${entity.name}: ${error instanceof Error ? error.message : 'Import failed.'}`);
+          }
+        }
+        setSavedIds(previous => new Set([...previous, ...completed]));
+        setResult(`${completed.length} saved · ${failures.length} failed · ${reviewCounts.skip + reviewCounts.invalid} skipped`);
+        if (failures.length) {
+          setImportError(failures.join('\n'));
+          return;
+        }
+      } else await onImport?.(
         approved.filter(entity => entity.type === 'Monster').map(entity => entity.data as MonsterTemplate),
         approved.filter(entity => entity.type === 'Spell').map(entity => entity.data as Spell),
         approved.filter(entity => entity.type === 'Encounter').map(entity => entity.data as Encounter),
@@ -264,7 +296,7 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
               <div key={item.entity.id} className="px-4 py-3 border-b border-white/5">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium flex-1 truncate">{item.entity.name}</span>
-                  <span className={cn('text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wider', actionStyles[action])}>{action}</span>
+                  <span className={cn('text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wider', actionStyles[action])}>{savedIds.has(item.entity.id) ? 'Saved' : action}</span>
                 </div>
                 <p className="mt-1 text-[10px] text-outline">{item.reason}</p>
                 {item.action === 'needs-choice' && (
@@ -290,10 +322,15 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
         </div>
       )}
 
-      {isReviewing && onImportCampaign && (hasCampaignRecords || importToCampaign) && (
+      {onImportCampaign && (hasCampaignRecords || importToCampaign) && (
         <div className="space-y-2 border-t border-outline-variant/20 px-4 py-3">
           <label className="flex min-h-10 items-center gap-2 text-sm font-semibold">
-            <input type="checkbox" checked={importToCampaign} onChange={event => setImportToCampaign(event.target.checked)} />
+            <input type="checkbox" checked={importToCampaign} onChange={event => {
+              setImportToCampaign(event.target.checked);
+              if (event.target.checked) {
+                setSelectedIds(new Set(selectedEntities.filter(entity => entity.type === 'Encounter' || entity.type === 'Player').map(entity => entity.id)));
+              }
+            }} />
             Create a campaign from this import
           </label>
           {importToCampaign && <>
@@ -301,11 +338,12 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
               <input value={campaignName} onChange={event => setCampaignName(event.target.value)}
                 className="mt-1 block min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
             </label>
-            {hasLibraryRecords && <p className="text-sm text-on-surface-variant">Go back and deselect library entries to import encounters and characters as a campaign.</p>}
+            {hasLibraryRecords && <p className="text-sm text-on-surface-variant">This campaign includes the selected characters and encounters. Library entries can be imported separately.</p>}
           </>}
         </div>
       )}
-      {importError && <p role="alert" className="px-4 py-2 text-sm text-error">{importError}</p>}
+      {result && <p role="status" className="px-4 py-2 text-sm text-on-surface">{result}</p>}
+      {importError && <p role="alert" className="whitespace-pre-line px-4 py-2 text-sm text-error">{importError}</p>}
 
       <div className="flex items-center justify-between px-4 py-3 bg-black/20">
         <button onClick={isReviewing ? () => setIsReviewing(false) : clearSelection} className="text-xs font-bold text-outline hover:text-white transition-colors flex items-center gap-1">
@@ -315,7 +353,7 @@ export const EntitySelector = React.memo<EntitySelectorProps>(({
         {isReviewing ? (
           <button
             onClick={handleConfirmImport}
-            disabled={isImporting || unresolvedChoices > 0 || campaignImportBlocked}
+            disabled={isImporting || unresolvedChoices > 0 || campaignImportBlocked || actionable.length === 0}
             className={cn('px-5 py-2 rounded-lg font-bold text-sm transition-all flex items-center gap-2', unresolvedChoices === 0 ? 'bg-primary text-on-primary hover:opacity-90' : 'bg-white/5 text-outline cursor-not-allowed')}
           >
             {isImporting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}

@@ -50,7 +50,7 @@ const renderDashboard = (overrides: Partial<React.ComponentProps<typeof Dashboar
     savedEncounters: [],
     players: [],
     setActiveTab: vi.fn(),
-    setIsEncounterCreatorOpen: vi.fn(),
+    onNewEncounter: vi.fn(),
     handleLoadEncounter: vi.fn(),
     ...overrides,
   };
@@ -60,7 +60,9 @@ const renderDashboard = (overrides: Partial<React.ComponentProps<typeof Dashboar
 
 describe('DashboardView', () => {
   it('shows the active encounter and routes its primary action to encounters', () => {
-    const { setActiveTab } = renderDashboard({
+    const onResumeEncounter = vi.fn();
+    renderDashboard({
+      onResumeEncounter,
       isEncounterActive: true,
       currentEncounterId: encounter.id,
       encounterName: encounter.name,
@@ -69,17 +71,17 @@ describe('DashboardView', () => {
     });
 
     expect(screen.getByRole('heading', { name: 'Goblin Ambush' })).toBeInTheDocument();
-    expect(screen.getByText('Round 4 is in progress.')).toBeInTheDocument();
+    expect(screen.getByText(/^Round 4/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Resume encounter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Resume combat' }));
 
-    expect(setActiveTab).toHaveBeenCalledWith('encounters');
+    expect(onResumeEncounter).toHaveBeenCalledWith(encounter.id);
   });
 
   it('offers to open a saved encounter when combat is inactive', () => {
     const { handleLoadEncounter } = renderDashboard({ savedEncounters: [encounter] });
 
-    fireEvent.click(screen.getByRole('button', { name: /^Open next encounter: Goblin Ambush$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open Goblin Ambush$/i }));
 
     expect(handleLoadEncounter).toHaveBeenCalledWith(encounter);
   });
@@ -87,41 +89,43 @@ describe('DashboardView', () => {
   it('offers the upcoming session as the next contextual action when no encounter is active', () => {
     renderDashboard({ campaigns: [campaign], sessions: [session] });
 
-    expect(screen.getByRole('button', { name: /next.*old mill/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: session.name })).toBeInTheDocument();
   });
 
   it('shows guided setup actions when no campaign, players, or encounters exist', () => {
-    const { setActiveTab, setIsEncounterCreatorOpen } = renderDashboard();
+    const { setActiveTab, onNewEncounter } = renderDashboard();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Import Players' }));
-    fireEvent.click(screen.getByRole('button', { name: 'New Encounter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import players' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New encounter' }));
 
     expect(setActiveTab).toHaveBeenCalledWith('import');
-    expect(setIsEncounterCreatorOpen).toHaveBeenCalledWith(true);
+    expect(onNewEncounter).toHaveBeenCalledWith(undefined);
   });
 
-  it('keeps campaign, recent encounter, and player actions reachable by accessible names', () => {
-    const setActiveTab = vi.fn();
-    const onSelectCampaign = vi.fn();
+  it('prioritizes the selected session and excludes newer encounters from another campaign', () => {
+    const scheduled = { ...encounter, campaignId: campaign.id, sessionId: session.id };
+    const unrelated = { ...encounter, id: 'foreign', name: 'Foreign fight', campaignId: 'other', lastModified: '2099-01-01' };
+    const draft = { ...encounter, id: 'draft', name: 'Unscheduled draft', campaignId: campaign.id, lastModified: '2098-01-01' };
     const { handleLoadEncounter } = renderDashboard({
-      campaigns: [campaign],
-      activeCampaignId: campaign.id,
-      savedEncounters: [encounter],
-      players: [player],
-      setActiveTab,
-      onSelectCampaign,
+      campaigns: [campaign], sessions: [session], players: [{ ...player, campaignId: campaign.id }],
+      savedEncounters: [unrelated, draft, scheduled],
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Open Goblin Ambush' }));
+    expect(handleLoadEncounter).toHaveBeenCalledWith(scheduled);
+    expect(screen.queryByText('Foreign fight')).toBeNull();
+    expect(screen.getByText('Other encounters (1)')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Session details'));
+    expect(screen.getByText(player.name)).toBeVisible();
+  });
 
-    expect(screen.getByRole('button', { name: /open lore/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Goblin Ambush.*Draft/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /1 member.*Party/i })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /open lore/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Goblin Ambush.*Draft/i }));
-    fireEvent.click(screen.getByRole('button', { name: /1 member.*Party/i }));
-
+  it('keeps a fight scheduled for a different session out of the primary action', () => {
+    const otherSessionFight = { ...encounter, campaignId: campaign.id, sessionId: 'later' };
+    const onSelectCampaign = vi.fn();
+    renderDashboard({
+      campaigns: [campaign], sessions: [session], savedEncounters: [otherSessionFight], onSelectCampaign,
+    });
+    expect(screen.queryByRole('button', { name: 'Open Goblin Ambush' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open campaign board' }));
     expect(onSelectCampaign).toHaveBeenCalledWith(campaign.id);
-    expect(handleLoadEncounter).toHaveBeenCalledWith(encounter);
-    expect(setActiveTab).toHaveBeenCalledWith('import');
   });
 });

@@ -201,26 +201,6 @@ export const useSoundLibrary = ({ onRefresh, onClose }: UseSoundLibraryOptions) 
     }
   }, [selectedWorld, onRefresh]);
 
-  const importAll = useCallback(async (ids: string[], selectedVariants: Record<string, string>) => {
-    setImporting(true);
-    try {
-      if (source === 'ambiences') {
-        const items = ids.map(id => {
-          const track = ambienceLibrary.find(item => item.id === id)!;
-          return { id, name: track.name, url: selectedVariants[id] ?? track.defaultUrl, genre: track.genre };
-        });
-        await api.sounds.importAmbiences(items);
-      } else {
-        const endpoint = source === 'local' ? '/api/sounds/local/import' : '/api/sounds/library/import';
-        await api.sounds.importBulkVisible(endpoint, ids);
-      }
-      await onRefresh();
-      onClose();
-    } finally {
-      setImporting(false);
-    }
-  }, [source, ambienceLibrary, onRefresh, onClose]);
-
   const reset = () => {
     setImportStatus(null);
     setLibraryError(null);
@@ -250,7 +230,6 @@ export const useSoundLibrary = ({ onRefresh, onClose }: UseSoundLibraryOptions) 
     loadSource,
     importSelected,
     importFoundry,
-    importAll,
     reset,
     youtube: {
       url: ytUrl,

@@ -3,10 +3,10 @@ import { Link, Upload, FileText, AlertTriangle, CheckSquare, Square, Loader2, Sc
 import { api } from '../api/client';
 import { Modal } from './Modal';
 import { parseMarkdown, parseFoundryJournal } from '../lib/adventureParser';
-import { buildEncounterFromParsed } from '../lib/buildImportedEncounter';
+import { buildEncounterFromParsed, importedCreatureKey } from '../lib/buildImportedEncounter';
 import { matchCreatures } from '../lib/monsterMatcher';
 import { cn } from '../lib/utils';
-import type { MonsterTemplate, ParsedEncounter, ParsedCreature, Encounter } from '../types';
+import type { CampaignImportInput, MonsterTemplate, ParsedEncounter, ParsedCreature, Encounter } from '../types';
 
 interface FiveToolsChapter {
   index: number;
@@ -18,6 +18,8 @@ interface FiveToolsChapter {
 interface FiveToolsMeta {
   meta: { id: string; name: string; author: string; level: { start: number; end: number }; published: string; storyline: string };
   summary: string;
+  mapImage: string;
+  maps: { name: string; url: string }[];
   chapters: FiveToolsChapter[];
 }
 
@@ -25,11 +27,12 @@ interface AdventureImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   monsters: MonsterTemplate[];
-  onImport: (encounters: Encounter[]) => void;
-  onImportAsCampaign?: (name: string, description: string, chapters: Array<{ name: string; encounters: Encounter[] }>) => Promise<void>;
+  onImport: (encounters: Encounter[]) => void | Promise<void>;
+  onImportAsCampaign?: (input: CampaignImportInput) => Promise<void>;
   existingEncounters?: Encounter[];
   /** When true, renders content inline without the <Modal> wrapper */
   inline?: boolean;
+  preferCampaign?: boolean;
 }
 
 type SourceType = 'url' | 'upload' | 'foundry' | 'paste' | '5etools';
@@ -41,6 +44,7 @@ interface ReviewEncounter extends ParsedEncounter {
   selected: boolean;
   creatureOverrides: Record<string, string>;
   roleOverrides: Record<string, CreatureRole>;
+  countOverrides: Record<string, number>;
 }
 
 const ROLE_CYCLE: CreatureRole[] = ['combatant', 'npc', 'uncertain'];
@@ -83,6 +87,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
   onImportAsCampaign,
   existingEncounters = [],
   inline = false,
+  preferCampaign = false,
 }) => {
   const [step, setStep] = useState<Step>('source');
   const [source, setSource] = useState<SourceType>('5etools');
@@ -91,6 +96,10 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [campaignName, setCampaignName] = useState('');
+  const [campaignLore, setCampaignLore] = useState('');
+  const [campaignMap, setCampaignMap] = useState('');
+  const [chapterNotes, setChapterNotes] = useState<Record<string, string>>({});
+  const [asCampaign, setAsCampaign] = useState(preferCampaign);
   const [error, setError] = useState<string | null>(null);
   const [reviewLibrary, setReviewLibrary] = useState<MonsterTemplate[]>([]);
   const [reviewEncounters, setReviewEncounters] = useState<ReviewEncounter[]>([]);
@@ -113,6 +122,10 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     setError(null);
     setReviewEncounters([]);
     setCampaignName('');
+    setCampaignLore('');
+    setCampaignMap('');
+    setChapterNotes({});
+    setAsCampaign(preferCampaign);
     setFileName(null);
     setExpandedDescs(new Set());
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -121,7 +134,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     setFiveToolsMetaLoading(false);
     setFiveToolsMetaError(null);
     setFiveToolsSelectedChapters(new Set());
-  }, []);
+  }, [preferCampaign]);
 
   const handleClose = useCallback(() => {
     reset();
@@ -130,13 +143,17 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
 
   const processEncounters = useCallback((parsed: ParsedEncounter[], library = monsters) => {
     setReviewLibrary(library);
-    const matched = parsed.map(enc => ({
-      ...enc,
-      creatures: matchCreatures(enc.creatures, library),
-      selected: true,
-      creatureOverrides: {} as Record<string, string>,
-      roleOverrides: {} as Record<string, CreatureRole>,
-    }));
+    const matched = parsed.map(enc => {
+      const creatures = matchCreatures(enc.creatures, library);
+      return {
+        ...enc,
+        creatures,
+        selected: !enc.requiresReview && (!creatures.some(creature => creature.strictMatch) || creatures.some(creature => creature.role === 'combatant' && creature.matchedId)),
+        creatureOverrides: {} as Record<string, string>,
+        roleOverrides: {} as Record<string, CreatureRole>,
+        countOverrides: {},
+      };
+    });
     setReviewEncounters(matched);
     setStep('review');
   }, [monsters]);
@@ -150,6 +167,9 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     try {
       const data = await api.adventures.fetchMeta(fiveToolsId.trim()) as FiveToolsMeta;
       setFiveToolsMeta(data);
+      setCampaignName(data.meta.name);
+      setCampaignLore(data.summary);
+      setCampaignMap(data.mapImage ?? '');
     } catch (err) {
       setFiveToolsMetaError(err instanceof Error ? err.message : 'Failed to load adventure');
     } finally {
@@ -157,14 +177,23 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     }
   }, [fiveToolsId]);
 
+  const reviewWithStatBlocks = useCallback((encounters: ParsedEncounter[], statBlocks: MonsterTemplate[] = []) => {
+    const localKeys = new Set(monsters.map(monster => `${monster.source?.toLowerCase()}:${monster.name.trim().toLowerCase()}`));
+    const exactFallbacks = new Map(statBlocks
+      .filter(monster => !localKeys.has(`${monster.source?.toLowerCase()}:${monster.name.trim().toLowerCase()}`))
+      .map(monster => [monster.id, monster]));
+    processEncounters(encounters, [...monsters, ...exactFallbacks.values()]);
+  }, [monsters, processEncounters]);
+
   const handleDetect = useCallback(async () => {
     setError(null);
+    setChapterNotes({});
     setLoading(true);
     try {
       if (source === 'url') {
-        const data = await api.adventures.parseUrl(url) as { encounters: ParsedEncounter[] };
+        const data = await api.adventures.parseUrl(url) as { encounters: ParsedEncounter[]; statBlocks?: MonsterTemplate[] };
         if (!Array.isArray(data?.encounters)) throw new Error('Unexpected server response');
-        processEncounters(data.encounters, await api.monsters.list().catch(() => monsters));
+        reviewWithStatBlocks(data.encounters, data.statBlocks);
       } else if (source === 'upload' || source === 'foundry') {
         const file = fileInputRef.current?.files?.[0];
         if (!file) throw new Error('No file selected');
@@ -174,11 +203,18 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
         if (!fiveToolsMeta) throw new Error('Load an adventure first');
         if (fiveToolsSelectedChapters.size === 0) throw new Error('Select at least one chapter');
         const allEncounters: ParsedEncounter[] = [];
+        const statBlocks: MonsterTemplate[] = [];
+        const notes: Record<string, string> = Object.create(null);
         for (const chIdx of Array.from(fiveToolsSelectedChapters).sort((a, b) => a - b)) {
-          const data = await api.adventures.fetchChapter(fiveToolsMeta.meta.id.toLowerCase(), chIdx) as { encounters: ParsedEncounter[] };
+          const data = await api.adventures.fetchChapter(fiveToolsMeta.meta.id.toLowerCase(), chIdx) as {
+            name: string; overview?: string; encounters: ParsedEncounter[]; statBlocks?: MonsterTemplate[];
+          };
           allEncounters.push(...(data.encounters || []));
+          statBlocks.push(...(data.statBlocks || []));
+          if (data.overview?.trim()) notes[data.name] = data.overview;
         }
-        processEncounters(allEncounters, await api.monsters.list().catch(() => monsters));
+        setChapterNotes(notes);
+        reviewWithStatBlocks(allEncounters, statBlocks);
       } else {
         if (!pasteText.trim()) throw new Error('No text to parse');
         processEncounters(parseMarkdown(pasteText));
@@ -188,7 +224,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [source, url, pasteText, monsters, processEncounters, fiveToolsMeta, fiveToolsSelectedChapters]);
+  }, [source, url, pasteText, processEncounters, reviewWithStatBlocks, fiveToolsMeta, fiveToolsSelectedChapters]);
 
   const toggleEncounter = useCallback((idx: number) => {
     setReviewEncounters(prev =>
@@ -219,20 +255,26 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     setError(null);
     try {
       const selected = reviewEncounters.filter(e => e.selected);
-      const built = selected.map(e => buildEncounterFromParsed(e, reviewLibrary, e.creatureOverrides, e.roleOverrides));
+      const built = selected.map(e => buildEncounterFromParsed(e, reviewLibrary, e.creatureOverrides, e.roleOverrides, e.countOverrides));
+      const empty = selected.find((encounter, index) => encounter.creatures.some(creature => creature.strictMatch) && built[index].combatants.length === 0);
+      if (empty) throw new Error(`${empty.name} has no approved combatants. Match and approve a creature or deselect this encounter.`);
 
-      const importName = source === '5etools' ? fiveToolsMeta?.meta.name : campaignName.trim();
-      if (importName && onImportAsCampaign) {
-        const chapterGroups = new Map<string, Encounter[]>();
+      if (asCampaign && onImportAsCampaign) {
+        const chapterGroups = new Map(Object.entries(chapterNotes).map(([name, notes]) => [name, { name, notes, encounters: [] as Encounter[] }]));
         for (let i = 0; i < selected.length; i++) {
-          const chapterBase = selected[i].chapter ?? 'Imported';
-          if (!chapterGroups.has(chapterBase)) chapterGroups.set(chapterBase, []);
-          chapterGroups.get(chapterBase)!.push(built[i]);
+          const name = selected[i].chapter ?? 'Imported';
+          const chapter = chapterGroups.get(name) ?? { name, notes: '', encounters: [] };
+          chapter.encounters.push(built[i]);
+          chapterGroups.set(name, chapter);
         }
-        const chapters = Array.from(chapterGroups.entries()).map(([name, encounters]) => ({ name, encounters }));
-        await onImportAsCampaign(importName, source === '5etools' ? fiveToolsMeta?.summary ?? '' : '', chapters);
+        await onImportAsCampaign({
+          name: campaignName.trim(),
+          description: campaignLore.trim(),
+          mapImage: campaignMap.trim(),
+          chapters: [...chapterGroups.values()],
+        });
       } else {
-        onImport(built);
+        await onImport(built);
       }
       handleClose();
     } catch (err) {
@@ -240,9 +282,14 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
     } finally {
       setSaving(false);
     }
-  }, [reviewEncounters, reviewLibrary, onImport, onImportAsCampaign, handleClose, source, fiveToolsMeta, campaignName]);
+  }, [reviewEncounters, reviewLibrary, onImport, onImportAsCampaign, handleClose, campaignName, campaignLore, campaignMap, chapterNotes, asCampaign]);
 
   const selectedCount = reviewEncounters.filter(e => e.selected).length;
+  const chapterNoteCount = Object.keys(chapterNotes).length;
+  const importingCampaign = Boolean(onImportAsCampaign && asCampaign);
+  const canImport = importingCampaign
+    ? Boolean(campaignName.trim()) && (selectedCount > 0 || chapterNoteCount > 0)
+    : selectedCount > 0;
 
   const existingEncounterNames = React.useMemo(
     () => new Set(existingEncounters.map(e => e.name.trim().toLowerCase())),
@@ -252,7 +299,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
   const duplicateCount = reviewEncounters.filter(e => existingEncounterNames.has(e.name.trim().toLowerCase())).length;
 
   const hasUnmatched = (enc: ReviewEncounter) =>
-    enc.creatures.some(c => !c.matchedId && !enc.creatureOverrides[c.rawName]);
+    enc.creatures.some(c => !c.matchedId && !enc.creatureOverrides[importedCreatureKey(c)]);
 
   const isDetectDisabled =
     loading ||
@@ -466,6 +513,42 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
 
       {step === 'review' && (
         <div className="space-y-4">
+          {onImportAsCampaign && (
+            <div className="space-y-3 rounded-lg border border-outline-variant p-3">
+              <label className="block text-sm">Import destination
+                <select value={asCampaign ? 'campaign' : 'encounters'} onChange={event => setAsCampaign(event.target.value === 'campaign')}
+                  className="mt-1 min-h-11 w-full rounded-lg bg-surface-container-high px-3">
+                  <option value="encounters">Encounter library</option>
+                  <option value="campaign">New campaign</option>
+                </select>
+              </label>
+              {asCampaign && <>
+                <label className="block text-sm">Campaign name
+                  <input value={campaignName} onChange={event => setCampaignName(event.target.value)}
+                    className="mt-1 min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
+                </label>
+                <label className="block text-sm">Adventure summary / lore
+                  <textarea rows={4} value={campaignLore} onChange={event => setCampaignLore(event.target.value)}
+                    className="mt-1 w-full rounded-lg bg-surface-container-high p-3" />
+                </label>
+                {Boolean(fiveToolsMeta?.maps?.length) && <label className="block text-sm">Map from 5etools
+                  <select value={fiveToolsMeta?.maps.some(map => map.url === campaignMap) ? campaignMap : ''}
+                    onChange={event => setCampaignMap(event.target.value)}
+                    className="mt-1 min-h-11 w-full rounded-lg bg-surface-container-high px-3">
+                    <option value="">Choose a map</option>
+                    {fiveToolsMeta?.maps.map(map => <option key={map.url} value={map.url}>{map.name}</option>)}
+                  </select>
+                </label>}
+                <label className="block text-sm">Map image URL <span className="text-on-surface-variant">(optional)</span>
+                  <input value={campaignMap} onChange={event => setCampaignMap(event.target.value)}
+                    className="mt-1 min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
+                </label>
+                {chapterNoteCount > 0 && <p className="text-sm text-on-surface-variant">
+                  Chapter overviews will be saved as session notes for {chapterNoteCount} {chapterNoteCount === 1 ? 'chapter' : 'chapters'}.
+                </p>}
+              </>}
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <p className="text-sm text-outline">
               Found {reviewEncounters.length} encounter{reviewEncounters.length !== 1 ? 's' : ''}
@@ -488,6 +571,11 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
               </button>
             </div>
           </div>
+            {reviewEncounters.some(encounter => encounter.creatures.some(creature => creature.strictMatch)) && (
+              <p className="text-sm text-on-surface-variant">
+                Only approved combatants with a matched stat block are added. Conditional scenes start unchecked. Check uncertain creatures and quantities before importing.
+              </p>
+            )}
 
           {duplicateCount > 0 && (
             <div className="flex items-start gap-2.5 px-3.5 py-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300">
@@ -525,7 +613,17 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
                 >
                   <div
                     className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-surface-container-highest transition-colors"
+                    role="checkbox"
+                    tabIndex={0}
+                    aria-checked={enc.selected}
+                    aria-label={enc.name}
                     onClick={() => toggleEncounter(encIdx)}
+                    onKeyDown={event => {
+                      if (event.key === ' ' || event.key === 'Enter') {
+                        event.preventDefault();
+                        toggleEncounter(encIdx);
+                      }
+                    }}
                   >
                     {enc.selected ? (
                       <CheckSquare className="w-5 h-5 text-primary flex-shrink-0" />
@@ -544,6 +642,7 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
                       {enc.chapter && (
                         <p className="text-xs text-outline truncate">{enc.chapter}</p>
                       )}
+                      {enc.requiresReview && <p className="text-sm text-on-surface-variant">Conditional encounter</p>}
                     </div>
                     {unmatched && (
                       <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs flex-shrink-0">
@@ -555,36 +654,54 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
 
                   <div className="px-4 pb-3 space-y-1.5 border-t border-outline-variant/10 pt-2">
                     {enc.creatures.map((creature, cIdx) => {
-                      const resolvedId = enc.creatureOverrides[creature.rawName] ?? creature.matchedId;
+                      const key = importedCreatureKey(creature);
+                      const role = enc.roleOverrides[key] ?? creature.role;
+                      const count = enc.countOverrides[key] ?? creature.count;
+                      const resolvedId = enc.creatureOverrides[key] ?? creature.matchedId;
                       const isMatched = !!resolvedId;
                       return (
-                        <div key={creature.rawName || cIdx} className="flex items-center gap-2 text-sm">
+                        <div key={key || cIdx} className="flex flex-wrap items-center gap-2 text-sm">
                           {creature.role !== undefined && (() => {
-                            const effectiveRole: CreatureRole = enc.roleOverrides[creature.rawName] ?? creature.role ?? 'uncertain';
+                            const effectiveRole: CreatureRole = role ?? creature.role ?? 'uncertain';
                             const nextRole = ROLE_CYCLE[(ROLE_CYCLE.indexOf(effectiveRole) + 1) % ROLE_CYCLE.length];
                             return (
                               <RoleBadge
                                 role={effectiveRole}
-                                onClick={e => { e.stopPropagation(); setRoleOverride(encIdx, creature.rawName, nextRole); }}
+                                onClick={e => { e.stopPropagation(); setRoleOverride(encIdx, key, nextRole); }}
                               />
                             );
                           })()}
                           {isMatched ? (
-                            <span className={cn("text-on-surface", creature.role !== undefined && (enc.roleOverrides[creature.rawName] ?? creature.role) === 'npc' && "line-through text-outline/50")}>
-                              {creature.count}× {creature.matchedName ?? reviewLibrary.find(m => m.id === resolvedId)?.name ?? creature.rawName}
+                            <span className={cn("text-on-surface", creature.role !== undefined && (role ?? creature.role) === 'npc' && "line-through text-outline/50")}>
+                              {count}× {reviewLibrary.find(m => m.id === resolvedId)?.name ?? creature.rawName}
                             </span>
                           ) : (
-                            <span className="line-through text-outline">{creature.count}× {creature.rawName}</span>
+                            <span className="text-on-surface-variant">{count}× {creature.rawName}{creature.source ? ` (${creature.source})` : ''} · No exact match</span>
                           )}
-                          {!creature.matchedId && (
+                          {creature.strictMatch && (
+                            <>
+                              {role !== 'combatant' && <span className="text-sm text-on-surface-variant">Excluded</span>}
+                              <input aria-label={`Quantity for ${creature.rawName}`} type="number" min={1} max={100}
+                                value={count} onChange={event => {
+                                  const value = event.currentTarget.valueAsNumber;
+                                  if (Number.isInteger(value) && value >= 1 && value <= 100) {
+                                    setReviewEncounters(previous => previous.map((entry, index) =>
+                                      index === encIdx ? { ...entry, countOverrides: { ...entry.countOverrides, [key]: value } } : entry));
+                                  }
+                                }}
+                                className="min-h-10 w-16 rounded-lg border border-outline-variant bg-surface-container px-2 text-on-surface" />
+                            </>
+                          )}
+                          {(!creature.matchedId || creature.strictMatch) && (
                             <select
-                              value={enc.creatureOverrides[creature.rawName] ?? ''}
-                              onChange={e => setCreatureOverride(encIdx, creature.rawName, e.target.value)}
+                              value={resolvedId ?? ''}
+                              aria-label={`Stat block for ${creature.rawName}`}
+                              onChange={e => setCreatureOverride(encIdx, key, e.target.value)}
                               className="ml-auto text-xs px-2 py-1 rounded-lg bg-surface-container border border-outline-variant/20 text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
                             >
                               <option value="">Pick from library...</option>
                               {reviewLibrary.map(m => (
-                                <option key={m.id} value={m.id}>{m.name}</option>
+                                <option key={m.id} value={m.id}>{m.name}{m.source ? ` (${m.source})` : ''}</option>
                               ))}
                             </select>
                           )}
@@ -614,16 +731,9 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
             })}
           </div>
 
-          {source !== '5etools' && onImportAsCampaign && (
-            <label className="block text-sm">Campaign name (optional)
-              <input value={campaignName} onChange={event => setCampaignName(event.target.value)}
-                placeholder="Leave blank to import without a campaign"
-                className="mt-1 min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
-            </label>
-          )}
           <button
             onClick={handleImport}
-            disabled={selectedCount === 0 || saving}
+            disabled={!canImport || saving}
             className="w-full py-3 rounded-xl bg-primary text-on-primary font-semibold text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90 transition-opacity flex items-center justify-center gap-2"
           >
             {saving ? (
@@ -632,8 +742,8 @@ export const AdventureImportModal: React.FC<AdventureImportModalProps> = ({
                 Importing...
               </>
             ) : (
-              onImportAsCampaign && (source === '5etools' ? fiveToolsMeta : campaignName.trim())
-                ? `Import as Campaign (${selectedCount} encounter${selectedCount !== 1 ? 's' : ''})`
+              importingCampaign
+                ? (selectedCount > 0 ? `Import Campaign (${selectedCount} encounter${selectedCount !== 1 ? 's' : ''})` : 'Import Campaign')
                 : `Import ${selectedCount} Encounter${selectedCount !== 1 ? 's' : ''}`
             )}
           </button>

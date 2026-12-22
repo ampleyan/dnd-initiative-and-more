@@ -4,6 +4,7 @@ interface AppShellProps {
   sidebar?: ReactNode;
   main: ReactNode;
   afterMain?: ReactNode;
+  inert?: boolean;
 }
 
 /**
@@ -16,9 +17,10 @@ export function AppShell({
   sidebar,
   main,
   afterMain,
+  inert,
 }: AppShellProps) {
   return (
-    <div className="flex h-dvh overflow-hidden bg-background text-on-background">
+    <div inert={inert} aria-hidden={inert || undefined} className="flex h-dvh overflow-hidden bg-background text-on-background">
       {sidebar}
       {main}
       {afterMain}

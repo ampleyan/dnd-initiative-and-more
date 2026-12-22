@@ -12,6 +12,7 @@ interface SidebarItemProps {
   onClick?: () => void;
   onExternalClick?: (e: React.MouseEvent) => void;
   to?: string;
+  end?: boolean;
 }
 
 export const SidebarItem: React.FC<SidebarItemProps> = ({
@@ -22,7 +23,8 @@ export const SidebarItem: React.FC<SidebarItemProps> = ({
   iconColor,
   onClick,
   onExternalClick,
-  to
+  to,
+  end,
 }) => {
   const content = (
     <>
@@ -45,6 +47,7 @@ export const SidebarItem: React.FC<SidebarItemProps> = ({
       {to ? (
         <NavLink
           to={to}
+          end={end}
           title={label}
           className={({ isActive }) => className({ isActive })}
         >

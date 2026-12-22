@@ -32,7 +32,7 @@ const __dirname = path.dirname(__filename);
 const { db, dbAvailable } = initDatabase();
 
 async function startServer() {
-  const { ensureMonstersInDb, repairMonsterTraits, autoSeedIfEmpty, seedClassFeatures } = createSeedFunctions(db, dbAvailable);
+  const { repairMonsterTraits, autoSeedIfEmpty, seedClassFeatures } = createSeedFunctions(db, dbAvailable);
   if (process.env.NODE_ENV !== 'test') await seedClassFeatures();
 
   const app = express();
@@ -136,7 +136,7 @@ async function startServer() {
   const { router: soundsRouter } = createSoundsRouter(db, dbAvailable, localAudioDir, ambiencesDir, soundsUploadDir, approvedFoundryRoot, world => readFoundryPlaylistSounds(world, approvedFoundryRoot()));
   app.use('/api', soundsRouter);
   app.use('/api', createLightsRouter(getSetting, setSetting, db));
-  app.use('/api', createDndBeyondRouter(db, dbAvailable, ensureMonstersInDb));
+  app.use('/api', createDndBeyondRouter(db, dbAvailable));
   app.use('/api', createFoundryRouter(portraitsUploadDir, approvedFoundryRoot));
   app.use('/api', createImagesRouter());
 

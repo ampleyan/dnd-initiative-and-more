@@ -20,6 +20,7 @@ export interface PlayerActionsParams {
   setCombatants: React.Dispatch<React.SetStateAction<Combatant[]>>;
   playersRef: React.MutableRefObject<Player[]>;
   navigate: ReturnType<typeof useNavigate>;
+  showError: (message: string) => void;
 }
 
 export function usePlayerActions(params: PlayerActionsParams) {
@@ -28,11 +29,12 @@ export function usePlayerActions(params: PlayerActionsParams) {
     spells, setSpells,
     classFeatures, setClassFeatures,
     isDbAvailable,
-    setIsSaving,
+    isSaving, setIsSaving,
     currentEncounterId,
     combatants, setCombatants,
     playersRef,
     navigate,
+    showError,
   } = params;
 
   const syncCombatantsFromPlayer = (saved: Player, preserveStats = false) => {
@@ -189,12 +191,13 @@ export function usePlayerActions(params: PlayerActionsParams) {
 
   const handleRemovePlayer = async (id: string) => {
     const original = players.find(p => p.id === id);
+    if (!original || isSaving || !window.confirm(`Delete “${original.name}” from the tracker?`)) return;
     setPlayers(prev => prev.filter(p => p.id !== id));
     setIsSaving(true);
     try {
       await api.players.delete(id);
     } catch (e) {
-      console.error('Failed to delete player', e);
+      showError(e instanceof Error ? e.message : 'Failed to delete character.');
       if (original) setPlayers(prev => [...prev, original]);
     } finally {
       setIsSaving(false);
@@ -203,7 +206,7 @@ export function usePlayerActions(params: PlayerActionsParams) {
 
   const handleImportClassFeatures = async (features: ClassFeature[]) => {
     await api.classFeatures.bulkCreate(features);
-    setClassFeatures(features);
+    setClassFeatures(previous => [...previous.filter(existing => !features.some(feature => feature.id === existing.id)), ...features]);
   };
 
   const handleAddPlayerToEncounter = async (player: Player) => {
@@ -280,18 +283,11 @@ export function usePlayerActions(params: PlayerActionsParams) {
     }
   };
 
-  const handleImportSpells = async (newSpells: Spell[]) => {
-    setSpells(prev => [...prev, ...newSpells]);
-
-    if (isDbAvailable) {
-      try {
-        await Promise.all(newSpells.map(s => api.spells.create(s)));
-      } catch (e) {
-        console.error('Failed to save imported spells to DB', e);
-      }
-    }
-
-    navigate('/spells');
+  const handleImportSpells = async (newSpells: Spell[], stayOnPage = false) => {
+    if (!isDbAvailable) throw new Error('The database is unavailable.');
+    await Promise.all(newSpells.map(spell => api.spells.create(spell)));
+    setSpells(previous => [...previous.filter(existing => !newSpells.some(spell => spell.id === existing.id)), ...newSpells]);
+    if (!stayOnPage) navigate('/spells');
   };
 
   return {

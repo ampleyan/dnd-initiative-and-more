@@ -111,43 +111,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
         
         <nav aria-label="Primary navigation" className="flex flex-col w-full gap-1">
-          {/* Home + Campaigns combined */}
-          {!isBasicMode && (() => {
-            const isDashActive = location.pathname === '/dashboard' || location.pathname === '/';
-            const isCampActive = location.pathname.startsWith('/campaigns');
-            const isExpanded = isDashActive || isCampActive;
-            return (
-              <div className="flex flex-col gap-1">
-                <NavLink
-                  to="/dashboard"
-                  title={collapsed ? "Home & Campaigns" : undefined}
-                  className={({ isActive }) => cn(
-                    "w-full flex items-center justify-between px-4 py-3 rounded-lg transition-all",
-                    collapsed && "justify-center px-0",
-                    (isActive || isCampActive) ? "bg-white/5 text-on-surface" : "text-outline hover:bg-white/5 hover:text-on-surface"
-                  )}
-                >
-                  <div className="flex items-center gap-4">
-                    <LayoutDashboard className="w-5 h-5 shrink-0 text-slate-400" />
-                    {!collapsed && <span className="font-medium text-sm">Home</span>}
-                  </div>
-                  {!collapsed && <ChevronDown className={cn("w-4 h-4 transition-transform", isExpanded ? "rotate-0" : "-rotate-90")} />}
-                </NavLink>
-                {isExpanded && !collapsed && (
-                  <motion.div initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} className="pl-12 space-y-1 mt-1">
-                    <NavLink to="/dashboard" className={({ isActive }) => cn("w-full text-left py-2 text-xs font-medium flex items-center gap-2 transition-colors", isActive && !isCampActive ? "text-primary" : "text-outline hover:text-on-surface")}>
-                      <div className={cn("w-1 h-4 rounded-full", isDashActive && !isCampActive ? "bg-primary" : "bg-outline/30")} />
-                      Dashboard
-                    </NavLink>
-                    <NavLink to="/campaigns" className={({ isActive }) => cn("w-full text-left py-2 text-xs font-medium flex items-center gap-2 transition-colors", isActive ? "text-teal-400" : "text-outline hover:text-on-surface")}>
-                      <div className={cn("w-1 h-4 rounded-full", isCampActive ? "bg-teal-400" : "bg-outline/30")} />
-                      Campaigns
-                    </NavLink>
-                  </motion.div>
-                )}
-              </div>
-            );
-          })()}
+          {!isBasicMode && (
+            <>
+              <SidebarItem icon={LayoutDashboard} label="Dashboard" collapsed={collapsed} to="/dashboard" />
+              <SidebarItem icon={Map} label="Campaigns" collapsed={collapsed} to="/campaigns" end />
+            </>
+          )}
 
           {/* Encounters — standalone */}
           <div className="flex flex-col gap-1" data-onboarding="nav-encounters">
@@ -355,7 +324,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </a>
           </div>
         )}
-        {!isEncounterActive && <button
+        {!isEncounterActive && location.pathname !== '/dashboard' && <button
           data-onboarding="new-encounter"
           onClick={() => {
             setCombatants([]);

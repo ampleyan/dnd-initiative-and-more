@@ -4,6 +4,7 @@ import { normalizePlayerViewSettings, normalizeWeather } from '../src/lib/player
 
 import type { CampaignImportInput, Encounter } from '../src/types.ts';
 import { saveImportedPlayer } from './monsters.ts';
+import { applyLiveRosterDraft } from '../src/lib/liveEncounterDraft.ts';
 import { updateEncounterTiming } from '../db/encounterTiming.ts';
 
 export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server) {
@@ -28,14 +29,14 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
       waves: encounter.waves ? JSON.parse(encounter.waves) : [],
       playerViewSettings: normalizePlayerViewSettings(encounter.playerViewSettings),
       weather: normalizeWeather(encounter.weather),
+      budget: encounter.budget ? JSON.parse(encounter.budget) : null,
+      variants: encounter.variants ? JSON.parse(encounter.variants) : [],
     };
 
     return view === 'list' ? collection : {
       ...collection,
       lairActionsEnabled: !!encounter.lairActionsEnabled,
       trackingData: encounter.trackingData ? JSON.parse(encounter.trackingData) : null,
-      budget: encounter.budget ? JSON.parse(encounter.budget) : null,
-      variants: encounter.variants ? JSON.parse(encounter.variants) : [],
       sceneStart: encounter.sceneStart ? JSON.parse(encounter.sceneStart) : null,
     };
   };
@@ -161,22 +162,24 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
 
   router.post('/campaigns/import', (req, res) => {
     if (!dbAvailable) return res.status(503).json({ error: 'DB not available' });
-    const { name, description, chapters = [], encounters = [], players = [] } = req.body as CampaignImportInput;
+    const { name, description, mapImage, chapters = [], encounters = [], players = [] } = req.body as CampaignImportInput;
+    const hasChapterContent = (chapter: NonNullable<CampaignImportInput['chapters']>[number]) =>
+      chapter.encounters.length > 0 || (typeof chapter.notes === 'string' && chapter.notes.trim().length > 0);
     const named = (value: any) => typeof value?.name === 'string' && value.name.trim().length > 0;
     const validEncounter = (encounter: any) => named(encounter) && (encounter.combatants === undefined ||
       (Array.isArray(encounter.combatants) && encounter.combatants.every(named)));
     if (!named({ name }) || !Array.isArray(chapters) || !Array.isArray(encounters) || !Array.isArray(players) ||
         !chapters.every(chapter => named(chapter) && Array.isArray(chapter.encounters) && chapter.encounters.every(validEncounter)) ||
         !encounters.every(validEncounter) || !players.every(named) ||
-        (!encounters.length && !players.length && !chapters.some(chapter => chapter.encounters.length))) {
-      return res.status(400).json({ error: 'A campaign name and at least one valid encounter or character are required.' });
+        (!encounters.length && !players.length && !chapters.some(hasChapterContent))) {
+      return res.status(400).json({ error: 'A campaign name and at least one encounter, character or chapter with notes are required.' });
     }
 
     const campaignId = crypto.randomUUID();
     let conflict: string | undefined;
     const save = db.transaction(() => {
-      db.prepare('INSERT INTO campaigns (id, name, description) VALUES (?, ?, ?)')
-        .run(campaignId, name.trim(), typeof description === 'string' ? description : '');
+      db.prepare('INSERT INTO campaigns (id, name, description, mapImage) VALUES (?, ?, ?, ?)')
+        .run(campaignId, name.trim(), typeof description === 'string' ? description : '', typeof mapImage === 'string' ? mapImage.trim() : '');
       const insert = (encounter: Encounter, sessionId: string | null, chapter?: string) => {
         const encounterId = crypto.randomUUID();
         db.prepare(`
@@ -205,9 +208,10 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
         }
       };
       for (const chapter of chapters) {
-        if (!chapter.encounters.length) continue;
+        if (!hasChapterContent(chapter)) continue;
         const sessionId = crypto.randomUUID();
-        db.prepare('INSERT INTO sessions (id, campaignId, name) VALUES (?, ?, ?)').run(sessionId, campaignId, chapter.name.trim());
+        db.prepare('INSERT INTO sessions (id, campaignId, name, notes) VALUES (?, ?, ?, ?)')
+          .run(sessionId, campaignId, chapter.name.trim(), typeof chapter.notes === 'string' ? chapter.notes.trim() : '');
         for (const encounter of chapter.encounters) insert(encounter, sessionId, chapter.name);
       }
       for (const encounter of encounters) insert(encounter, null);
@@ -275,18 +279,24 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
 
   router.post('/encounters', (req, res) => {
     if (!dbAvailable) return res.status(503).json({ success: false, message: 'DB not available' });
-    const { id, name, currentRound, isEncounterActive, showSummary, backgroundImage, youtubeUrl, musicUrl, folder, difficulty, backgroundOpacity, panelOpacity, sessionId, campaignId, soundIds, huePreset, animationLevel, waves, playerViewSettings, weather } = req.body;
+    const { id, name, currentRound, isEncounterActive, showSummary, backgroundImage, youtubeUrl, musicUrl, folder, difficulty, backgroundOpacity, panelOpacity, sessionId, campaignId, soundIds, huePreset, animationLevel, waves, playerViewSettings, weather, budget, variants } = req.body;
     const session = sessionId ? db.prepare('SELECT campaignId FROM sessions WHERE id = ?').get(sessionId) : null;
     if (sessionId && !session) return res.status(404).json({ error: 'Session not found.' });
     const assignedCampaign = session?.campaignId ?? campaignId ?? null;
     if (assignedCampaign && !db.prepare('SELECT id FROM campaigns WHERE id = ?').get(assignedCampaign)) {
       return res.status(404).json({ error: 'Campaign not found.' });
     }
-    db.prepare('INSERT INTO encounters (id, name, currentRound, isEncounterActive, showSummary, backgroundImage, youtubeUrl, musicUrl, folder, difficulty, backgroundOpacity, panelOpacity, sessionId, soundIds, huePreset, animationLevel, playerViewSettings, weather, combatTiming, campaignId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    const create = db.transaction(() => {
+      db.prepare('INSERT INTO encounters (id, name, currentRound, isEncounterActive, showSummary, backgroundImage, youtubeUrl, musicUrl, folder, difficulty, backgroundOpacity, panelOpacity, sessionId, soundIds, huePreset, animationLevel, playerViewSettings, weather, combatTiming, campaignId, budget, variants) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(id, name, currentRound || 1, isEncounterActive ? 1 : 0, showSummary ? 1 : 0, backgroundImage || '', youtubeUrl || '', musicUrl || '', folder || '', difficulty || '', backgroundOpacity ?? 0.22, panelOpacity ?? 0.92, sessionId || null, soundIds ? JSON.stringify(soundIds) : null, huePreset || '', animationLevel ?? 'minimal', JSON.stringify(normalizePlayerViewSettings(playerViewSettings)), normalizeWeather(weather),
-        isEncounterActive ? JSON.stringify(updateEncounterTiming({ combatTiming: null, isEncounterActive: 0, currentRound: 1 }, true, currentRound || 1, null).clock) : null, assignedCampaign);
+        isEncounterActive ? JSON.stringify(updateEncounterTiming({ combatTiming: null, isEncounterActive: 0, currentRound: 1 }, true, currentRound || 1, null).clock) : null, assignedCampaign, budget ? JSON.stringify(budget) : null, variants ? JSON.stringify(variants) : null);
+      if (waves) db.prepare('UPDATE encounters SET waves = ? WHERE id = ?').run(JSON.stringify(waves), id);
+      if (req.body.combatants !== undefined) saveEncounterRoster(id, req.body.combatants);
+    });
+    try { create(); } catch (error) {
+      return res.status(409).json({ error: error instanceof Error ? error.message : 'Encounter could not be saved.' });
+    }
     io.emit('encounter-updated', { encounterId: id });
-    if (waves) db.prepare('UPDATE encounters SET waves = ? WHERE id = ?').run(JSON.stringify(waves), id);
     res.status(201).json({ id, name });
   });
 
@@ -333,6 +343,10 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
     const budgetJson = budget !== undefined ? JSON.stringify(budget) : existing.budget;
     const variantsJson = variants !== undefined ? JSON.stringify(variants) : existing.variants;
     const sceneStartJson = sceneStart !== undefined ? JSON.stringify(sceneStart) : existing.sceneStart;
+    if (req.body.combatants !== undefined && existing.isEncounterActive) {
+      return res.status(409).json({ error: 'Use the live encounter editor to edit this roster.' });
+    }
+    const save = db.transaction(() => {
     db.prepare(`
       UPDATE encounters
       SET name = ?, currentRound = ?, currentTurnIndex = ?, isEncounterActive = ?,
@@ -350,6 +364,11 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
       trackingJson, favorite ? 1 : 0, lairActionsEnabled ? 1 : 0, notesJson, wavesJson, playerViewSettingsJson, normalizeWeather(weather),
       budgetJson, variantsJson, sceneStartJson, sessionId, campaignId, req.params.id
     );
+      if (req.body.combatants !== undefined) saveEncounterRoster(req.params.id, req.body.combatants);
+    });
+    try { save(); } catch (error) {
+      return res.status(409).json({ error: error instanceof Error ? error.message : 'Encounter could not be saved.' });
+    }
     io.to(`encounter:${req.params.id}`).emit('encounter-updated', { encounterId: req.params.id });
     res.json({ success: true, encounterStats: stats });
   });
@@ -465,6 +484,90 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
     res.json({ success: true });
   });
 
+  const prepareCombatantUpdate = () => db.prepare(`
+    UPDATE combatants
+    SET name = ?, initiative = ?, hp_current = ?, hp_max = ?, tempHp = ?, ac = ?, speed = ?, subtitle = ?, avatar = ?, type = ?, isCurrentTurn = ?, isFriendly = ?, conditions = ?, tags = ?, customTagDescriptions = ?, conditionTimers = ?, concentratingOn = ?, concentrationTargets = ?, deathSaves = ?, stats = ?, actions = ?, abilities = ?, spells = ?, ownerId = ?, playerId = ?, vulnerabilities = ?, resistances = ?, damageImmunities = ?, conditionImmunities = ?, spellSlots = ?, featureUses = ?, spellIds = ?, featureIds = ?, legendaryActions = ?, polymorph_form = ?
+    WHERE id = ? AND encounterId = ?
+  `);
+
+  const saveEncounterRoster = (encounterId: string, roster: unknown) => {
+    if (!Array.isArray(roster) || roster.some(combatant => !combatant?.id || !combatant.hp)
+      || new Set(roster.map(combatant => combatant.id)).size !== roster.length) {
+      throw new Error('Invalid encounter roster.');
+    }
+    const find = db.prepare('SELECT encounterId FROM combatants WHERE id = ?');
+    const all = db.prepare('SELECT id FROM combatants WHERE encounterId = ?').all(encounterId) as { id: string }[];
+    const ids = new Set(roster.map(combatant => combatant.id));
+    const remove = db.prepare('DELETE FROM combatants WHERE id = ? AND encounterId = ?');
+    for (const { id } of all) if (!ids.has(id)) remove.run(id, encounterId);
+    const update = prepareCombatantUpdate();
+    const updateVisibility = db.prepare('UPDATE combatants SET hidden = ?, waveId = ? WHERE id = ? AND encounterId = ?');
+    for (const combatant of roster) {
+      const existing = find.get(combatant.id) as { encounterId: string } | undefined;
+      if (!existing) insertCombatant(combatant.id, encounterId, combatant);
+      else {
+        if (existing.encounterId !== encounterId) throw new Error('A combatant already belongs to another encounter.');
+        update.run(...combatantValues(combatant), combatant.id, encounterId);
+        updateVisibility.run(combatant.hidden ? 1 : 0, combatant.waveId ?? 'default', combatant.id, encounterId);
+      }
+    }
+  };
+
+  router.put('/encounters/:id/live-draft', (req, res) => {
+    if (!dbAvailable) return res.status(503).json({ error: 'DB not available' });
+    const encounterId = req.params.id;
+    const { original, roster, settings } = req.body;
+    if (!Array.isArray(original) || !Array.isArray(roster) || !settings || typeof settings !== 'object'
+      || roster.some(combatant => !combatant?.id || !combatant.hp)
+      || new Set(roster.map(combatant => combatant.id)).size !== roster.length) {
+      return res.status(400).json({ error: 'Invalid encounter draft.' });
+    }
+
+    const saveDraft = db.transaction(() => {
+      const existing = db.prepare('SELECT * FROM encounters WHERE id = ?').get(encounterId) as any;
+      if (!existing?.isEncounterActive) throw new Error('This encounter is no longer live.');
+      const latest = formatCombatants(db.prepare('SELECT * FROM combatants WHERE encounterId = ? ORDER BY rowid').all(encounterId));
+      const result = applyLiveRosterDraft(latest, { original, roster }, existing.currentTurnIndex);
+      const old = new Map(latest.map(combatant => [combatant.id, combatant]));
+      const remaining = new Set(result.roster.map(combatant => combatant.id));
+      const remove = db.prepare('DELETE FROM combatants WHERE id = ? AND encounterId = ?');
+      for (const id of old.keys()) {
+        if (!remaining.has(id)) remove.run(id, encounterId);
+      }
+      const update = prepareCombatantUpdate();
+      const findCombatant = db.prepare('SELECT id FROM combatants WHERE id = ?');
+      for (const combatant of result.roster) {
+        const previous = old.get(combatant.id);
+        if (!previous) {
+          if (findCombatant.get(combatant.id)) throw new Error('A combatant already belongs to another encounter.');
+          insertCombatant(combatant.id, encounterId, combatant);
+        } else if (JSON.stringify(combatantValues(previous)) !== JSON.stringify(combatantValues(combatant))) {
+          update.run(...combatantValues(combatant), combatant.id, encounterId);
+        }
+      }
+
+      const { name, folder, backgroundImage, youtubeUrl, backgroundOpacity, panelOpacity, animationLevel, soundIds, huePreset } = settings;
+      db.prepare(`UPDATE encounters SET name = ?, folder = ?, backgroundImage = ?, youtubeUrl = ?,
+        backgroundOpacity = ?, panelOpacity = ?, animationLevel = ?, soundIds = ?, huePreset = ?,
+        currentTurnIndex = ? WHERE id = ?`).run(
+        name ?? existing.name, folder ?? existing.folder, backgroundImage ?? existing.backgroundImage,
+        youtubeUrl ?? existing.youtubeUrl, backgroundOpacity ?? existing.backgroundOpacity,
+        panelOpacity ?? existing.panelOpacity, animationLevel ?? existing.animationLevel,
+        soundIds ? JSON.stringify(soundIds) : existing.soundIds, huePreset ?? existing.huePreset,
+        result.currentTurnIndex, encounterId,
+      );
+      return result;
+    });
+
+    try {
+      const result = saveDraft();
+      io.to(`encounter:${encounterId}`).emit('encounter-updated', { encounterId });
+      res.json(result);
+    } catch (error) {
+      res.status(409).json({ error: error instanceof Error ? error.message : 'Could not apply encounter changes.' });
+    }
+  });
+
   router.put('/encounters/:id/combatants/bulk', (req, res) => {
     if (!dbAvailable) return res.status(503).json({ success: false, message: 'DB not available' });
     const encounterId = req.params.id;
@@ -522,17 +625,13 @@ export function createEncountersRouter(db: any, dbAvailable: boolean, io: Server
         }
       }
 
-      const stmt = db.prepare(`
-        UPDATE combatants
-        SET name = ?, initiative = ?, hp_current = ?, hp_max = ?, tempHp = ?, ac = ?, speed = ?, subtitle = ?, avatar = ?, type = ?, isCurrentTurn = ?, isFriendly = ?, conditions = ?, tags = ?, customTagDescriptions = ?, conditionTimers = ?, concentratingOn = ?, concentrationTargets = ?, deathSaves = ?, stats = ?, actions = ?, abilities = ?, spells = ?, ownerId = ?, playerId = ?, vulnerabilities = ?, resistances = ?, damageImmunities = ?, conditionImmunities = ?, spellSlots = ?, featureUses = ?, spellIds = ?, featureIds = ?, legendaryActions = ?, polymorph_form = ?
-        WHERE id = ?
-      `);
+      const stmt = prepareCombatantUpdate();
 
       let updated = 0;
       for (const c of combatantList) {
         if (!c.id) { console.warn('Skipping combatant without id in bulk update'); continue; }
         stmt.run(
-          ...combatantValues(c), c.id
+          ...combatantValues(c), c.id, encounterId
         );
         updated++;
       }

@@ -471,7 +471,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
             </span>
           </button>
 
-          <div className={cn("flex shrink-0 items-center gap-0.5 transition-opacity", isActive ? "opacity-100" : "lg:pointer-fine:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100")}>
+          <div className={cn("flex shrink-0 items-center gap-0.5 transition-opacity @min-[72rem]/roster:min-w-[28.5rem] @min-[72rem]/roster:justify-end", isActive ? "opacity-100" : "lg:pointer-fine:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100")}>
             {combatant.polymorphForm && onRevertPolymorph && (
               <button
                 type="button"

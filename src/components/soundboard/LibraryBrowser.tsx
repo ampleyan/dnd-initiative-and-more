@@ -28,7 +28,6 @@ export const LibraryBrowser = React.memo<LibraryBrowserProps>(({ show, onClose, 
     loadSource: loadLibSource,
     importSelected,
     importFoundry,
-    importAll,
     reset: resetLibrary,
   } = soundLibrary;
   const { worlds, selectedWorld, setSelectedWorld, playlists, loading: foundryLoading, dataPath: foundryDataPath, setDataPath: setFoundryDataPath, loadWorlds: loadFoundryWorlds } = soundLibrary.foundry;
@@ -103,7 +102,7 @@ export const LibraryBrowser = React.memo<LibraryBrowserProps>(({ show, onClose, 
     try {
       await importSelected(selectedIds, selectedVariants);
     } catch (e: any) {
-      alert(e.message || 'Import failed');
+      setImportStatus(e.message || 'Import failed');
     }
   };
 
@@ -111,57 +110,40 @@ export const LibraryBrowser = React.memo<LibraryBrowserProps>(({ show, onClose, 
     if (await importFoundry(selectedIds)) setSelectedIds(new Set());
   };
 
-  const handleImportAll = async () => {
-    const q = libSearch.toLowerCase();
-    let ids: string[];
-    if (libSource === 'ambiences') {
-      ids = ambienceLibrary.filter(track =>
-        (!q || track.name.toLowerCase().includes(q) || track.genre.toLowerCase().includes(q)) &&
-        !sounds.some(sound => sound.id === track.id)
-      ).map(track => track.id);
-    } else {
-      const activeLibrary = libSource === 'local' ? localLibrary : library;
-      ids = activeLibrary.filter(sound =>
-        (libCategory === 'all' || sound.category === libCategory) &&
-        (!q || sound.name.toLowerCase().includes(q) || sound.tags.some(tag => tag.toLowerCase().includes(q)) || (sound.pack && sound.pack.toLowerCase().includes(q)))
-      ).map(sound => sound.id);
-    }
-    try {
-      await importAll(ids, selectedVariants);
-    } catch (e: any) {
-      alert(e.message || 'Import failed');
-    }
-  };
-
   if (!show) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
       <div
-        className="bg-surface-container rounded-2xl border border-outline/20 w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl animate-in fade-in zoom-in-95 duration-200"
+        role="dialog" aria-modal="true" aria-labelledby="sound-library-title"
+        className="flex max-h-[85dvh] w-full max-w-2xl flex-col rounded-xl border border-outline-variant bg-surface-container shadow-2xl"
         onClick={e => e.stopPropagation()}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && !importing) { event.stopPropagation(); onClose(); }
+        }}
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-outline/10 shrink-0">
           <div className="flex items-center gap-3">
             <Library className="w-5 h-5 text-primary" />
             <div>
-              <h3 className="text-base font-headline font-bold text-on-surface">Sound Library</h3>
+              <h3 id="sound-library-title" className="text-base font-headline font-bold text-on-surface">Browse audio libraries</h3>
               <p className="text-[10px] text-outline uppercase tracking-widest">
                 {libraryLoading ? 'Loading…'
                   : libSource === 'ambiences' ? `${ambienceLibrary.length} ambience tracks`
                   : libSource === 'local'     ? `${localLibrary.length} local sound effects`
-                  : `${library.length} tracks · Tabletop Audio · CC-BY-NC-ND`}
+                  : libSource === 'online' ? `${library.length} Tabletop Audio tracks`
+                  : libSource === 'foundry' ? 'Copy from a Foundry playlist' : 'Find a video or paste a link'}
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 text-outline/40 hover:text-outline rounded-full bg-white/5 transition-colors">
+          <button type="button" onClick={onClose} aria-label="Close audio libraries" disabled={importing} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-high">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Source tabs */}
-        <div className="flex gap-1 px-6 pt-3 shrink-0 border-b border-outline/5">
+        <div className="flex shrink-0 flex-wrap gap-1 border-b border-outline-variant px-3 py-2 sm:px-6" role="group" aria-label="Library source">
           {([
             { key: 'ambiences', label: 'Ambiences · local',  Icon: Music2 },
             { key: 'local',     label: 'SFX Packs · local',  Icon: FolderOpen },
@@ -171,6 +153,9 @@ export const LibraryBrowser = React.memo<LibraryBrowserProps>(({ show, onClose, 
           ] as const).map(({ key: src, label, Icon }) => (
             <button
               key={src}
+              type="button"
+              disabled={importing}
+              aria-pressed={libSource === src}
               onClick={async () => {
                 setLibSource(src);
                 setSelectedIds(new Set());
@@ -180,9 +165,9 @@ export const LibraryBrowser = React.memo<LibraryBrowserProps>(({ show, onClose, 
                 setPreviewingId(null);
                 if (src !== 'youtube' && src !== 'foundry') await loadLibSource(src as any);
               }}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-t-lg text-xs font-bold uppercase tracking-widest transition-all border-b-2 -mb-px ${
+              className={`inline-flex min-h-11 items-center gap-2 rounded-lg border px-2.5 text-sm font-semibold transition-colors ${
                 libSource === src
-                  ? 'text-primary border-primary bg-primary/5'
+                  ? 'text-primary border-primary'
                   : 'text-outline border-transparent hover:text-on-surface hover:bg-white/5'
               }`}
             >
@@ -715,7 +700,7 @@ export const LibraryBrowser = React.memo<LibraryBrowserProps>(({ show, onClose, 
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-outline/10 shrink-0">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-outline-variant px-3 py-3 sm:px-6">
           <div className="flex items-center gap-2">
             {libSource !== 'youtube' && libSource !== 'foundry' && (
               <>
@@ -746,23 +731,21 @@ export const LibraryBrowser = React.memo<LibraryBrowserProps>(({ show, onClose, 
               </>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {importStatus && <span className="text-[10px] text-outline max-w-[220px] text-right">{importStatus}</span>}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {importStatus && <span role="status" className="max-w-[220px] text-sm text-on-surface-variant">{importStatus}</span>}
             <button onClick={onClose} className="px-4 py-2 text-sm text-outline hover:text-on-surface transition-colors">
               {libSource === 'youtube' || libSource === 'foundry' ? 'Close' : 'Cancel'}
             </button>
             {libSource !== 'youtube' && (
               <button
-                onClick={libSource === 'foundry' ? handleFoundryImport : selectedIds.size > 0 ? handleImport : handleImportAll}
-                disabled={importing || libraryLoading || (libSource === 'foundry' && selectedIds.size === 0)}
+                onClick={libSource === 'foundry' ? handleFoundryImport : handleImport}
+                disabled={importing || libraryLoading || selectedIds.size === 0}
                 className="flex items-center gap-2 px-5 py-2 bg-primary text-on-primary rounded-lg text-sm font-semibold hover:bg-primary/90 transition-all active:scale-95 shadow-lg shadow-primary/20 disabled:opacity-50"
               >
                 <Download className="w-4 h-4" />
                 {importing ? 'Importing…' : libSource === 'foundry'
                   ? `Import ${selectedIds.size} from Foundry`
-                  : selectedIds.size > 0
-                  ? `Import ${selectedIds.size}`
-                  : libSource === 'ambiences' ? 'Import All Ambiences' : libSource === 'local' ? 'Import All SFX' : 'Import All (313)'}
+                  : selectedIds.size > 0 ? `Import ${selectedIds.size}` : 'Import selected'}
               </button>
             )}
           </div>

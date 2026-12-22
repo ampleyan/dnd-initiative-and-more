@@ -56,10 +56,13 @@ export function CampaignView({
     <section className="mx-auto max-w-2xl space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-headline font-bold text-on-surface">Campaigns</h1>
+        <div className="flex flex-wrap gap-2">
+        <Link to="/import?type=campaign" className="inline-flex min-h-11 items-center rounded-lg border border-outline-variant px-3 text-sm font-semibold">Import campaign</Link>
         <button type="button" onClick={() => openForm()}
           className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary">
           <Plus className="size-4" aria-hidden="true" /> New campaign
         </button>
+        </div>
       </header>
 
       {isEncounterActive && currentEncounterId && (
@@ -93,7 +96,7 @@ export function CampaignView({
                     onClick={event => event.currentTarget.closest('details')?.removeAttribute('open')}>
                     <button type="button" onClick={() => openForm(campaign)} className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-white/5">Edit Campaign</button>
                     <button type="button" onClick={async () => {
-                      if (!window.confirm(`Delete “${campaign.name}” and its sessions? Its encounters and characters will become unassigned.`)) return;
+                      if (!window.confirm(`Delete “${campaign.name}” and all its sessions, encounters, and characters? This cannot be undone.`)) return;
                       try { await onDeleteCampaign(campaign.id); }
                       catch { setError('Could not delete the campaign.'); }
                     }} className="block w-full rounded px-3 py-2 text-left text-sm text-error hover:bg-error/10">Delete Campaign</button>

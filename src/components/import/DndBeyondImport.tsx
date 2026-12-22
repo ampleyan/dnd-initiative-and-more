@@ -8,6 +8,7 @@ import { PlayerDetailModal } from '../PlayerDetailModal';
 import { MappedEntity } from './helpers';
 
 interface DndBeyondImportProps {
+  intent?: 'campaign' | 'characters';
   players: Player[];
   onStageEntities: (entities: MappedEntity[], campaignName?: string) => void;
   onUpdatePlayer: (id: string, updates: Partial<Player>) => Promise<any>;
@@ -15,6 +16,7 @@ interface DndBeyondImportProps {
 }
 
 export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
+  intent,
   players,
   onStageEntities,
   onUpdatePlayer,
@@ -211,6 +213,7 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
           )}
         </div>
 
+        {intent !== 'campaign' && <>
         {/* Single character import */}
         <div className="bg-surface-container-low p-4 rounded-xl border border-white/5 space-y-3">
           <div className="flex gap-2">
@@ -236,7 +239,9 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
               <AlertCircle className="w-3.5 h-3.5" /> {ddbError}
             </p>
           )}
-          <div className="flex items-center gap-3">
+          <details>
+            <summary className="min-h-10 cursor-pointer py-2 text-sm text-on-surface-variant">More character tools</summary>
+            <div className="flex items-center gap-3">
             <button
               onClick={handleImportDefaultParty}
               disabled={defaultPartyLoading}
@@ -246,7 +251,8 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
               Review Default Party
             </button>
             {defaultPartyProgress && <span className="text-xs text-outline">{defaultPartyProgress}</span>}
-          </div>
+            </div>
+          </details>
         </div>
 
         {/* Player roster */}
@@ -290,8 +296,9 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
           </div>
         )}
 
+        </>}
         {/* Campaign import */}
-        <div className="border-t border-outline-variant/10 pt-4 space-y-3">
+        {intent !== 'characters' && <div className="border-t border-outline-variant/10 pt-4 space-y-3">
           <h4 className="text-sm font-bold text-on-surface">Campaign Import</h4>
           {recentCampaigns.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -354,7 +361,7 @@ export const DndBeyondImport = React.memo<DndBeyondImportProps>(({
               </button>
             </div>
           )}
-        </div>
+        </div>}
       </div>
 
       {/* Player Edit Modal */}

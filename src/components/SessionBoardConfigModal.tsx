@@ -80,6 +80,7 @@ export const SessionBoardConfigModal: React.FC<Props> = ({ isOpen, onClose, onSt
     <Modal isOpen={isOpen} onClose={onClose} title="Configure Session Board" size="lg">
       {step === 'source' && (
         <div className="space-y-4">
+          <p className="text-sm text-on-surface-variant">Build a Session Board from the notes or file you provide here.</p>
           {error && <p className="text-sm text-error">{error}</p>}
           <div className="flex gap-2">
             {(['upload-md', 'upload-foundry', 'paste'] as SourceType[]).map(t => (

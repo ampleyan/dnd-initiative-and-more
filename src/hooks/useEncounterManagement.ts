@@ -78,7 +78,7 @@ export function useEncounterManagement(params: EncounterManagementParams) {
     if (!keepRoute) navigate('/encounters');
   };
 
-  const handleSaveEncounter = async (name: string, overrideCombatants?: Combatant[], backgroundImage?: string, youtubeUrl?: string, folder?: string, difficulty?: string, backgroundOpacity?: number, panelOpacity?: number, soundIds?: string[], animationLevel?: AnimationLevel, huePreset?: string, campaignId?: string) => {
+  const handleSaveEncounter = async (name: string, overrideCombatants?: Combatant[], backgroundImage?: string, youtubeUrl?: string, folder?: string, difficulty?: string, backgroundOpacity?: number, panelOpacity?: number, soundIds?: string[], animationLevel?: AnimationLevel, huePreset?: string, campaignId?: string, prep?: Pick<Encounter, 'budget' | 'variants'>) => {
     if (isSaving) return false;
     const id = currentEncounterId || uuid();
     const combatantsToSave = overrideCombatants || combatants;
@@ -106,23 +106,15 @@ export function useEncounterManagement(params: EncounterManagementParams) {
       soundIds: soundIds ?? existing.soundIds ?? [],
       huePreset: huePreset ?? existing.huePreset ?? '',
       campaignId: campaignId ?? existing.campaignId ?? null,
+      ...prep,
     };
 
     if (isDbAvailable) {
       setIsSaving(true);
       try {
-        if (currentEncounterId) {
-          await api.encounters.update(id, newEncounter);
-          await api.combatants.clearAll(id);
-          await Promise.all(combatantsToSave.map(c =>
-            api.combatants.create({ ...c, encounterId: id })
-          ));
-        } else {
-          await api.encounters.create(newEncounter);
-          await Promise.all(combatantsToSave.map(c =>
-            api.combatants.create({ ...c, encounterId: id })
-          ));
-        }
+        const draft = overrideCombatants ? { ...newEncounter, combatants: combatantsToSave } : newEncounter;
+        if (currentEncounterId) await api.encounters.update(id, draft);
+        else await api.encounters.create({ ...draft, combatants: combatantsToSave });
 
         setCurrentEncounterId(id);
         setEncounterName(name);
@@ -153,23 +145,17 @@ export function useEncounterManagement(params: EncounterManagementParams) {
     return true;
   };
 
-  const handleImportEncounters = async (encounters: Encounter[]) => {
-    if (!isDbAvailable) return;
-    try {
-      for (const encounter of encounters) {
-        const id = encounter.id || uuid();
-        await api.encounters.create({ id, name: encounter.name, currentRound: 1, isEncounterActive: false, backgroundImage: '', youtubeUrl: '', folder: encounter.folder || '' });
-        if (encounter.combatants?.length) {
-          await Promise.all(encounter.combatants.map(c =>
-            api.combatants.create({ ...c, encounterId: id })
-          ));
-        }
-      }
-      setSavedEncounters(await api.encounters.list());
-    } catch (e) {
-      console.error('Failed to import encounters', e);
+  const handleImportEncounters = async (encounters: Encounter[], stayOnPage = false) => {
+    if (!isDbAvailable) throw new Error('The database is unavailable.');
+    for (const encounter of encounters) {
+      const id = encounter.id || uuid();
+      const existing = savedEncounters.find(item => item.id === id);
+      const draft = { ...encounter, id, name: encounter.name, folder: encounter.folder || '', combatants: encounter.combatants ?? [] };
+      if (existing) await api.encounters.update(id, draft);
+      else await api.encounters.create({ ...draft, currentRound: 1, isEncounterActive: false });
     }
-    navigate('/encounters');
+    setSavedEncounters(await api.encounters.list());
+    if (!stayOnPage) navigate('/encounters');
   };
 
   const handleLoadEncounter = async (encounter: Encounter) => {
@@ -194,17 +180,23 @@ export function useEncounterManagement(params: EncounterManagementParams) {
     }
   };
 
-  const handleDeleteEncounters = async (ids: string[]) => {
-    if (ids.length === 0) return;
-    if (!window.confirm(`Delete ${ids.length} encounter${ids.length !== 1 ? 's' : ''}? This cannot be undone.`)) return;
-    if (isDbAvailable) {
-      try {
-        await api.encounters.bulkDelete(ids);
-        setSavedEncounters(prev => prev.filter(e => !ids.includes(e.id)));
-        if (ids.includes(currentEncounterId ?? '')) handleNewEncounter();
-      } catch (e) {
-        showError(e instanceof Error ? e.message : 'Failed to delete encounters');
-      }
+  const handleDeleteEncounters = async (ids: string[]): Promise<boolean> => {
+    if (!ids.length) return false;
+    if (!isDbAvailable) {
+      showError('The database is unavailable.');
+      return false;
+    }
+    const encounter = ids.length === 1 ? savedEncounters.find(item => item.id === ids[0]) : undefined;
+    const message = encounter ? `Delete “${encounter.name}”?` : `Delete ${ids.length} encounters?`;
+    if (!window.confirm(`${message} This cannot be undone.`)) return false;
+    try {
+      await api.encounters.bulkDelete(ids);
+      setSavedEncounters(previous => previous.filter(item => !ids.includes(item.id)));
+      if (ids.includes(currentEncounterId ?? '')) handleNewEncounter();
+      return true;
+    } catch (error) {
+      showError(error instanceof Error ? error.message : 'Failed to delete encounters');
+      return false;
     }
   };
 

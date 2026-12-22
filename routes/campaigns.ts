@@ -30,13 +30,31 @@ export function createCampaignsRouter(db: any, dbAvailable: boolean) {
     res.json({ success: true });
   });
 
-  router.delete('/campaigns/:id', (req, res) => {
+  router.delete(['/campaigns/:id', '/campaigns/:id/contents'], (req, res) => {
     if (!dbAvailable) return res.status(503).json({ success: false });
-    db.transaction(() => {
-      db.prepare('UPDATE encounters SET sessionId = NULL WHERE sessionId IN (SELECT id FROM sessions WHERE campaignId = ?)').run(req.params.id);
-      db.prepare('DELETE FROM campaigns WHERE id = ?').run(req.params.id);
-    })();
-    res.json({ success: true });
+    const campaignId = req.params.id;
+    const removeCampaign = db.transaction(() => {
+      // Prefer session ownership so older encounters with no direct campaign ID
+      // are included without deleting encounters that belong to another session.
+      const ownedEncounter = 'COALESCE((SELECT campaignId FROM sessions WHERE id = encounters.sessionId), encounters.campaignId) = ?';
+      const deletedEncounters = db.prepare(`DELETE FROM encounters WHERE ${ownedEncounter} RETURNING id`).all(campaignId) as { id: string }[];
+      // Keep combatant snapshots in other campaigns and remove the deleted
+      // character link so they no longer refer to a missing character.
+      db.prepare('UPDATE combatants SET playerId = NULL WHERE playerId IN (SELECT id FROM players WHERE campaignId = ?)').run(campaignId);
+      const deletedPlayers = db.prepare('DELETE FROM players WHERE campaignId = ? RETURNING id').all(campaignId) as { id: string }[];
+      const deletedSessions = db.prepare('DELETE FROM sessions WHERE campaignId = ? RETURNING id').all(campaignId) as { id: string }[];
+      db.prepare('DELETE FROM campaigns WHERE id = ?').run(campaignId);
+      return {
+        deletedEncounterIds: deletedEncounters.map(row => row.id),
+        deletedPlayerIds: deletedPlayers.map(row => row.id),
+        deletedSessionIds: deletedSessions.map(row => row.id),
+      };
+    });
+    try {
+      res.json({ success: true, ...removeCampaign() });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Campaign deletion failed.' });
+    }
   });
 
   router.put('/campaign-assignments', (req, res) => {

@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { Campaign, Session, Encounter } from '../types';
 import { uuid } from '../lib/utils';
 import { api } from '../api/client';
@@ -43,16 +43,25 @@ export function useCampaignActions(params: CampaignActionsParams) {
   }, [setCampaigns]);
 
   const handleDeleteCampaign = useCallback(async (id: string) => {
-    await api.campaigns.delete(id);
-    setSavedEncounters(await api.encounters.list());
-    setCampaigns(prev => prev.filter(c => c.id !== id));
+    const result = await api.campaigns.delete(id);
+    setSavedEncounters(previous => previous.filter(encounter => !result.deletedEncounterIds.includes(encounter.id)));
+    setSessions(previous => previous.filter(session => session.campaignId !== id));
+    setCampaigns(previous => previous.filter(campaign => campaign.id !== id));
     if (activeCampaignId === id) setActiveCampaignId(null);
-  }, [activeCampaignId, setCampaigns, setActiveCampaignId, setSavedEncounters]);
+    if (activeSessionId && result.deletedSessionIds.includes(activeSessionId)) setActiveSessionId(null);
+    return result;
+  }, [activeCampaignId, activeSessionId, setActiveCampaignId, setActiveSessionId, setCampaigns, setSavedEncounters, setSessions]);
 
+  const sessionLoadVersion = useRef(0);
   const handleLoadSessions = useCallback(async (campaignId: string) => {
+    const version = ++sessionLoadVersion.current;
     try {
-      setSessions(await api.sessions.list(campaignId));
-    } catch { /* silently ignore */ }
+      const loaded = await api.sessions.list(campaignId);
+      if (version === sessionLoadVersion.current) setSessions(loaded);
+      return true;
+    } catch {
+      return false;
+    }
   }, [setSessions]);
 
   const handleCreateSession = useCallback(async (campaignId: string, name: string, date: string, notes: string): Promise<Session | null> => {

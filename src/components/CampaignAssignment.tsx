@@ -6,7 +6,7 @@ export type AssignCampaign = (kind: 'encounters' | 'players', ids: string[], cam
 
 interface Props {
   title: string;
-  records: { id: string; name: string; campaignId?: string | null }[];
+  records: { id: string; name: string; campaignId?: string | null; sessionId?: string | null }[];
   campaigns: Campaign[];
   fixedCampaignId?: string;
   selectedIds?: string[];
@@ -53,18 +53,24 @@ export function CampaignAssignment({ title, records, campaigns, fixedCampaignId,
         )}
         {!selectedIds && (
           <>
+            {fixedCampaignId && <p className="text-sm text-on-surface-variant">Assigning a record moves it into this campaign.</p>}
             <input type="search" aria-label="Search records" placeholder="Search by name" value={search}
               onChange={event => setSearch(event.target.value)} className="min-h-11 w-full rounded-lg bg-surface-container-high px-3" />
             <div className="max-h-64 space-y-1 overflow-y-auto">
               {visible.length === 0 && <p className="text-sm text-on-surface-variant">No records found.</p>}
               {visible.map(record => (
-                <label key={record.id} className="flex min-h-11 items-center gap-3 rounded-lg px-2 hover:bg-surface-container-high">
-                  <input type="checkbox" checked={selected.includes(record.id)} onChange={event => {
+                <label key={record.id} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-container-high">
+                  <input type="checkbox" checked={selected.includes(record.id)} disabled={Boolean(fixedCampaignId && record.sessionId)} onChange={event => {
                     const checked = event.target.checked;
                     setSelected(ids => checked ? [...ids, record.id] : ids.filter(id => id !== record.id));
                   }} />
-                  <span className="flex-1">{record.name}</span>
-                  <span className="text-xs text-on-surface-variant">{campaigns.find(campaign => campaign.id === record.campaignId)?.name ?? 'Unassigned'}</span>
+                  <span className="min-w-0 flex-1 break-words">
+                    <span className="block">{record.name}</span>
+                    <span className="block text-xs text-on-surface-variant">
+                      {campaigns.find(campaign => campaign.id === record.campaignId)?.name ?? 'Unassigned'}
+                      {fixedCampaignId && record.sessionId && ' · Unlink from its session to move it'}
+                    </span>
+                  </span>
                 </label>
               ))}
             </div>
