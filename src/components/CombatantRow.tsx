@@ -277,8 +277,8 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
         <span className="mt-1 text-[10px] font-bold uppercase leading-none tracking-[0.1em] text-on-surface-variant">Init</span>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 @min-[46rem]/roster:flex-nowrap">
-        <div className="flex w-full min-w-0 items-start gap-2 sm:gap-3 @min-[46rem]/roster:w-auto">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 @min-[56rem]/roster:flex-nowrap">
+        <div className="flex w-full min-w-0 items-start gap-2 sm:gap-3 @min-[46rem]/roster:w-auto @min-[46rem]/roster:flex-1">
           <div className="relative mt-0.5 shrink-0">
             <AvatarImg
               src={combatant.avatar}
@@ -447,12 +447,12 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
           </div>
         </div>
 
-        <div className="flex w-full min-w-0 shrink-0 items-center gap-2 @min-[46rem]/roster:w-auto">
+        <div className="contents @min-[56rem]/roster:flex @min-[56rem]/roster:shrink-0 @min-[56rem]/roster:items-center @min-[56rem]/roster:gap-2">
           <button
             type="button"
             onClick={e => { e.stopPropagation(); onQuickAction('damage'); }}
             aria-label={`Change HP for ${name}: ${combatant.hp.current} of ${combatant.hp.max}${tempHp ? `, plus ${tempHp} temporary` : ''}`}
-            className="group/hp flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-xl px-2 py-1 text-left transition-colors hover:bg-surface-container-highest focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @min-[46rem]/roster:w-40 @min-[46rem]/roster:flex-none @min-[52rem]/roster:w-48"
+            className="group/hp flex min-h-11 w-full min-w-11 flex-col justify-center rounded-xl px-2 py-1 text-left transition-colors hover:bg-surface-container-highest focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @min-[46rem]/roster:w-40 @min-[56rem]/roster:w-48"
           >
             <span className="flex items-baseline justify-between gap-2">
               <span className="flex items-center gap-1 text-on-surface-variant" title="Armor class">
@@ -471,7 +471,7 @@ export const CombatantRow: React.FC<CombatantRowProps> = ({
             </span>
           </button>
 
-          <div className={cn("flex shrink-0 items-center gap-0.5 transition-opacity @min-[72rem]/roster:min-w-[28.5rem] @min-[72rem]/roster:justify-end", isActive ? "opacity-100" : "lg:pointer-fine:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100")}>
+          <div className={cn("flex w-full flex-wrap items-center gap-0.5 transition-opacity @min-[56rem]/roster:w-auto @min-[56rem]/roster:flex-nowrap @min-[72rem]/roster:min-w-[28.5rem] @min-[72rem]/roster:justify-end", !isActive && "@min-[56rem]/roster:pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")}>
             {combatant.polymorphForm && onRevertPolymorph && (
               <button
                 type="button"

@@ -85,12 +85,15 @@ export function HpPad({
   addLogEntry,
 }: HpPadProps) {
   const dialogRef = React.useRef<HTMLDialogElement>(null);
+  const targetListRef = React.useRef<HTMLDivElement>(null);
+  const firstDigitRef = React.useRef<HTMLButtonElement>(null);
   const [mode, setMode] = React.useState<HpPadMode>(initialMode);
   const [amount, setAmount] = React.useState('');
   const [damageType, setDamageType] = React.useState<string | undefined>();
   const [targetIds, setTargetIds] = React.useState<string[]>(initialTargetIds);
   const [multi, setMulti] = React.useState(initialTargetIds.length > 1);
   const [allTypes, setAllTypes] = React.useState(false);
+  const [choosingHealTargets, setChoosingHealTargets] = React.useState(false);
   const toast = useOptionalToast();
 
   const initialKey = `${initialMode}|${initialTargetIds.join(',')}`;
@@ -102,6 +105,7 @@ export function HpPad({
     setTargetIds(initialTargetIds);
     setMulti(initialTargetIds.length > 1);
     setAllTypes(false);
+    setChoosingHealTargets(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialKey]);
 
@@ -112,16 +116,27 @@ export function HpPad({
     if (!isOpen && dialog.open) dialog.close?.();
   }, [isOpen]);
 
+  React.useEffect(() => {
+    if (!choosingHealTargets) return;
+    const list = targetListRef.current;
+    (list?.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ?? list?.querySelector('button'))?.focus();
+  }, [choosingHealTargets]);
+
   const nameOf = (c: Combatant) => displayNames?.get(c.id) ?? c.name;
   const value = Number(amount || '0');
   const targets = targetIds.map(id => combatants.find(c => c.id === id)).filter((c): c is Combatant => !!c);
   const previews = targets.map(target => ({ target, result: applyHpChange(target, mode, value, mode === 'damage' ? damageType : undefined) }));
   const canApply = targets.length > 0 && (mode === 'set' ? amount !== '' : value > 0) && previews.some(p => p.result.changed);
+  const showTargetList = mode !== 'heal' || targets.length === 0 || choosingHealTargets || multi;
 
   const pressDigit = (digit: string) => setAmount(prev => (prev === '0' ? digit : (prev + digit).slice(0, 4)));
   const backspace = () => setAmount(prev => prev.slice(0, -1));
 
   const toggleTarget = (id: string) => {
+    if (!multi && mode === 'heal') {
+      setChoosingHealTargets(false);
+      firstDigitRef.current?.focus();
+    }
     setTargetIds(prev => {
       if (!multi) return prev.length === 1 && prev[0] === id ? [] : [id];
       return prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id];
@@ -158,7 +173,8 @@ export function HpPad({
     onClose();
   };
 
-  const grouped = (['Enemies', 'Party', 'Allies'] as TargetGroup[])
+  const targetGroups: TargetGroup[] = mode === 'heal' ? ['Party', 'Allies', 'Enemies'] : ['Enemies', 'Party', 'Allies'];
+  const grouped = targetGroups
     .map(group => ({
       group,
       members: combatants
@@ -174,12 +190,13 @@ export function HpPad({
   if (damageType && !visibleTypes.includes(damageType)) visibleTypes.push(damageType);
 
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if ((event.target as HTMLElement).tagName === 'INPUT') return;
+    const tag = (event.target as HTMLElement).tagName;
+    if (tag === 'INPUT' || event.metaKey || event.ctrlKey || event.altKey) return;
     if (/^[0-9]$/.test(event.key)) { event.preventDefault(); pressDigit(event.key); return; }
     if (event.key === 'Backspace') { event.preventDefault(); backspace(); return; }
-    if (event.key === 'Enter') { event.preventDefault(); apply(); return; }
+    if (event.key === 'Enter' && tag !== 'BUTTON') { event.preventDefault(); apply(); return; }
     const modeByKey = MODES.find(m => m.key.toLowerCase() === event.key.toLowerCase());
-    if (modeByKey && !event.metaKey && !event.ctrlKey) { event.preventDefault(); setMode(modeByKey.id); }
+    if (modeByKey) { event.preventDefault(); setMode(modeByKey.id); }
   };
 
   const applyLabel = (() => {
@@ -188,7 +205,7 @@ export function HpPad({
     const n = amount === '' ? '…' : value;
     switch (mode) {
       case 'damage': return `Deal ${n}${damageType ? ` ${damageType}` : ''} to ${who}`;
-      case 'heal': return `Heal ${who} ${n}`;
+      case 'heal': return amount === '' ? 'Enter healing amount' : `Heal ${who} for ${n} HP`;
       case 'temp': return `Give ${who} ${n} temp HP`;
       case 'set': return `Set ${who} to ${n} HP`;
     }
@@ -202,12 +219,12 @@ export function HpPad({
       onKeyDown={onKeyDown}
       onClick={event => { if (event.target === dialogRef.current) onClose(); }}
       aria-label="Change hit points"
-      className="m-0 mt-auto mx-auto h-auto max-h-[92dvh] w-full max-w-4xl overflow-hidden rounded-t-2xl border border-outline-variant bg-surface-container p-0 text-on-surface shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm md:mb-4 md:rounded-2xl"
+      className="bottom-0 top-auto mx-auto my-0 h-fit max-h-[calc(100dvh-0.5rem)] w-full max-w-4xl overflow-hidden rounded-t-2xl border border-outline-variant bg-surface-container p-0 text-on-surface shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm md:mb-4 md:max-h-[92dvh] md:rounded-2xl"
     >
       {isOpen && (
-        <div className="flex max-h-[92dvh] flex-col pb-[env(safe-area-inset-bottom)]">
-          <header className="flex items-center gap-2 border-b border-outline-variant/60 px-3 py-2">
-            <div role="radiogroup" aria-label="Change type" className="flex flex-1 gap-1 rounded-xl bg-surface-container-lowest p-1">
+        <div className="flex max-h-[calc(100dvh-0.5rem-2px)] flex-col pb-[env(safe-area-inset-bottom)] md:max-h-[calc(92dvh-2px)]">
+          <header className="flex shrink-0 items-center gap-1 border-b border-outline-variant/60 px-2 py-2 sm:gap-2 sm:px-3">
+            <div role="radiogroup" aria-label="Change type" className="grid min-w-0 flex-1 grid-cols-4 gap-1 rounded-xl bg-surface-container-lowest p-1">
               {MODES.map(m => (
                 <button
                   key={m.id}
@@ -216,7 +233,7 @@ export function HpPad({
                   aria-checked={mode === m.id}
                   onClick={() => setMode(m.id)}
                   className={cn(
-                    'min-h-11 flex-1 rounded-lg px-2 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                    'min-h-11 rounded-lg px-1 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:text-sm',
                     mode === m.id ? MODE_STYLE[m.id].tab : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface',
                   )}
                 >
@@ -229,75 +246,91 @@ export function HpPad({
             </button>
           </header>
 
-          <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1fr)_21rem]">
+          <div className="min-h-0 flex-1 overflow-y-auto md:grid md:grid-cols-[minmax(0,1fr)_21rem] md:overflow-hidden">
             <section aria-label="Targets" className="flex min-h-0 flex-col border-outline-variant/60 md:border-r">
-              <div className="flex items-center justify-between px-3 pt-3 pb-2">
-                <h2 className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">
-                  {targets.length === 0 ? 'Pick a target' : multi ? `${targets.length} selected` : 'Target'}
-                </h2>
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-on-surface-variant">
-                  <input
-                    type="checkbox"
-                    checked={multi}
-                    onChange={event => { setMulti(event.target.checked); if (!event.target.checked) setTargetIds(prev => prev.slice(0, 1)); }}
-                    className="size-4 accent-[var(--color-primary)]"
-                  />
-                  Several targets
-                </label>
-              </div>
-              <div className="custom-scrollbar flex max-h-[30dvh] gap-3 overflow-x-auto px-3 pb-3 md:max-h-none md:flex-1 md:flex-col md:overflow-x-visible md:overflow-y-auto">
-                {grouped.map(({ group, members }) => (
-                <div key={group} role="group" aria-label={group} className="flex shrink-0 gap-2 md:flex-col">
-                <h3 className="hidden text-xs font-bold text-on-surface-variant md:block">{group}</h3>
-                <ul className="flex gap-2 md:flex-col">
-                {members.map(c => {
-                  const selected = targetIds.includes(c.id);
-                  const tone = hpTone(c);
-                  const defeated = isDefeated(c);
-                  return (
-                    <li key={c.id} className="shrink-0 md:shrink">
-                      <button
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => toggleTarget(c.id)}
-                        className={cn(
-                          'flex min-h-14 w-56 items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors md:w-full',
-                          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-                          selected ? 'border-primary bg-primary/10' : 'border-transparent bg-surface-container-low hover:bg-surface-container-high',
-                          defeated && !selected && 'opacity-50',
-                        )}
-                      >
-                        <AvatarImg src={c.avatar} name={c.name} className="size-9 shrink-0 rounded-full text-xs" />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-1.5">
-                            <span className="truncate font-headline text-sm font-bold">{nameOf(c)}</span>
-                            {c.id === activeCombatantId && <span className="shrink-0 rounded bg-primary/15 px-1.5 text-[10px] font-bold uppercase tracking-wide text-primary">Turn</span>}
-                            {c.hidden && <EyeOff className="size-3.5 shrink-0 text-on-surface-variant" aria-label="Hidden from players" />}
-                          </span>
-                          <span className="mt-0.5 flex items-center gap-2 text-xs text-on-surface-variant">
-                            <span className={cn('font-headline font-bold tabular-nums', TONE_TEXT[tone])}>
-                              {c.hp.current}/{c.hp.max}
-                            </span>
-                            {(c.tempHp ?? 0) > 0 && <span className="font-bold tabular-nums text-sky-300">+{c.tempHp}</span>}
-                            <span className="inline-flex items-center gap-0.5"><Shield className="size-3" aria-hidden="true" />{c.ac}</span>
-                            {defeated && <span className="inline-flex items-center gap-0.5 font-bold text-red-400"><Skull className="size-3" aria-hidden="true" />Defeated</span>}
-                            {c.type === 'player' && c.hp.current <= 0 && c.deathSaves && !c.deathSaves.stable && <span className="font-bold text-red-300">Dying</span>}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-                </ul>
+              {showTargetList && (
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 px-3 py-2">
+                  <h2 className="text-xs font-bold text-on-surface-variant">
+                    {targets.length === 0 ? 'Pick a target' : multi ? `${targets.length} selected` : 'Target'}
+                  </h2>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-on-surface-variant">
+                    <input
+                      type="checkbox"
+                      checked={multi}
+                      onChange={event => { setMulti(event.target.checked); if (!event.target.checked) setTargetIds(prev => prev.slice(0, 1)); }}
+                      className="size-4 accent-[var(--color-primary)]"
+                    />
+                    Several targets
+                  </label>
                 </div>
-                ))}
-              </div>
+              )}
+              {!showTargetList && (
+                <div className="m-3 flex items-center gap-3 rounded-xl bg-surface-container-low px-3 py-2">
+                  <AvatarImg src={targets[0].avatar} name={targets[0].name} className="size-9 shrink-0 rounded-full text-xs" />
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words font-headline text-sm font-bold">{nameOf(targets[0])}</p>
+                    <p className="text-xs tabular-nums text-on-surface-variant">{targets[0].hp.current} / {targets[0].hp.max} HP</p>
+                  </div>
+                  <button type="button" onClick={() => setChoosingHealTargets(true)} className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-bold text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface">
+                    Change target
+                  </button>
+                </div>
+              )}
+              {showTargetList && (
+                <div ref={targetListRef} className="custom-scrollbar flex gap-3 overflow-x-auto px-3 pb-3 md:min-h-0 md:flex-1 md:flex-col md:overflow-x-visible md:overflow-y-auto">
+                  {grouped.map(({ group, members }) => (
+                  <div key={group} role="group" aria-label={group} className="flex shrink-0 gap-2 md:flex-col">
+                  <h3 className="hidden text-xs font-bold text-on-surface-variant md:block">{group}</h3>
+                  <ul className="flex gap-2 md:flex-col">
+                  {members.map(c => {
+                    const selected = targetIds.includes(c.id);
+                    const tone = hpTone(c);
+                    const defeated = isDefeated(c);
+                    return (
+                      <li key={c.id} className="shrink-0 md:shrink">
+                        <button
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => toggleTarget(c.id)}
+                          className={cn(
+                            'flex min-h-14 w-56 items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors md:w-full',
+                            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                            selected ? 'border-primary bg-primary/10' : 'border-transparent bg-surface-container-low hover:bg-surface-container-high',
+                            defeated && !selected && 'opacity-50',
+                          )}
+                        >
+                          <AvatarImg src={c.avatar} name={c.name} className="size-9 shrink-0 rounded-full text-xs" />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-1.5">
+                              <span className="truncate font-headline text-sm font-bold">{nameOf(c)}</span>
+                              {c.id === activeCombatantId && <span className="shrink-0 rounded bg-primary/15 px-1.5 text-[10px] font-bold uppercase tracking-wide text-primary">Turn</span>}
+                              {c.hidden && <EyeOff className="size-3.5 shrink-0 text-on-surface-variant" aria-label="Hidden from players" />}
+                            </span>
+                            <span className="mt-0.5 flex items-center gap-2 text-xs text-on-surface-variant">
+                              <span className={cn('font-headline font-bold tabular-nums', TONE_TEXT[tone])}>
+                                {c.hp.current}/{c.hp.max}
+                              </span>
+                              {(c.tempHp ?? 0) > 0 && <span className="font-bold tabular-nums text-sky-300">+{c.tempHp}</span>}
+                              <span className="inline-flex items-center gap-0.5"><Shield className="size-3" aria-hidden="true" />{c.ac}</span>
+                              {defeated && <span className="inline-flex items-center gap-0.5 font-bold text-red-400"><Skull className="size-3" aria-hidden="true" />Defeated</span>}
+                              {c.type === 'player' && c.hp.current <= 0 && c.deathSaves && !c.deathSaves.stable && <span className="font-bold text-red-300">Dying</span>}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                  </ul>
+                  </div>
+                  ))}
+                </div>
+              )}
             </section>
 
-            <section aria-label="Amount" className="flex flex-col gap-3 border-t border-outline-variant/60 p-3 md:border-t-0">
+            <section aria-label="Amount" className="flex min-w-0 flex-col gap-3 border-t border-outline-variant/60 p-3 md:min-h-0 md:overflow-y-auto md:border-t-0">
               <output aria-live="polite" className="flex items-baseline justify-between rounded-xl bg-surface-container-lowest px-4 py-2">
-                <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">{mode === 'set' ? 'New HP' : 'Amount'}</span>
-                <span className={cn('font-headline text-5xl font-black tabular-nums leading-tight', amount === '' ? 'text-on-surface-variant/40' : MODE_STYLE[mode].amount)}>
+                <span className="text-xs font-bold text-on-surface-variant">{mode === 'set' ? 'New HP' : mode === 'heal' ? 'Healing amount' : 'Amount'}</span>
+                <span className={cn('font-headline text-4xl font-black tabular-nums leading-tight', amount === '' ? 'text-on-surface-variant' : MODE_STYLE[mode].amount)}>
                   {amount === '' ? '0' : amount}
                 </span>
               </output>
@@ -332,48 +365,51 @@ export function HpPad({
 
               <div className="grid grid-cols-3 gap-2" aria-label="Keypad">
                 {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(d => (
-                  <button key={d} type="button" onClick={() => pressDigit(d)} className="min-h-14 rounded-xl bg-surface-container-high font-headline text-2xl font-bold tabular-nums transition-colors hover:bg-surface-container-highest active:bg-surface-container-lowest">
+                  <button key={d} ref={d === '1' ? firstDigitRef : undefined} type="button" onClick={() => pressDigit(d)} className="min-h-11 rounded-xl bg-surface-container-high font-headline text-xl font-bold tabular-nums transition-colors hover:bg-surface-container-highest active:bg-surface-container-lowest">
                     {d}
                   </button>
                 ))}
-                <button type="button" onClick={() => setAmount('')} className="min-h-14 rounded-xl text-sm font-bold text-on-surface-variant transition-colors hover:bg-surface-container-high">Clear</button>
-                <button type="button" onClick={() => pressDigit('0')} className="min-h-14 rounded-xl bg-surface-container-high font-headline text-2xl font-bold transition-colors hover:bg-surface-container-highest active:bg-surface-container-lowest">0</button>
-                <button type="button" onClick={backspace} aria-label="Delete last digit" className="grid min-h-14 place-items-center rounded-xl text-on-surface-variant transition-colors hover:bg-surface-container-high">
+                <button type="button" onClick={() => setAmount('')} className="min-h-11 rounded-xl text-sm font-bold text-on-surface-variant transition-colors hover:bg-surface-container-high">Clear</button>
+                <button type="button" onClick={() => pressDigit('0')} className="min-h-11 rounded-xl bg-surface-container-high font-headline text-xl font-bold transition-colors hover:bg-surface-container-highest active:bg-surface-container-lowest">0</button>
+                <button type="button" onClick={backspace} aria-label="Delete last digit" className="grid min-h-11 place-items-center rounded-xl text-on-surface-variant transition-colors hover:bg-surface-container-high">
                   <Delete className="size-6" />
                 </button>
               </div>
-
-              {previews.length > 0 && amount !== '' && (
-                <ul aria-label="Result" className="custom-scrollbar max-h-28 space-y-1 overflow-y-auto text-sm">
-                  {previews.map(({ target, result }) => {
-                    const notes = describeResult(target, result, mode, damageType);
-                    return (
-                      <li key={target.id} className="flex flex-wrap items-baseline gap-x-2">
-                        <span className="font-semibold">{nameOf(target)}</span>
-                        <span className="font-headline font-bold tabular-nums">
-                          {target.hp.current} → <span className={TONE_TEXT[hpTone(result.updated)]}>{result.updated.hp.current}</span>
-                          {mode === 'temp' && <span className="text-sky-300"> · temp {result.updated.tempHp ?? 0}</span>}
-                        </span>
-                        {notes.length > 0 && <span className="text-xs text-on-surface-variant">{notes.join(' · ')}</span>}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-
-              <button
-                type="button"
-                onClick={apply}
-                disabled={!canApply}
-                className={cn(
-                  'mt-auto min-h-14 rounded-xl px-4 font-headline text-base font-bold transition-colors disabled:cursor-not-allowed disabled:bg-surface-container-high disabled:text-on-surface-variant',
-                  MODE_STYLE[mode].apply,
-                )}
-              >
-                {applyLabel}
-              </button>
             </section>
           </div>
+
+          <footer className="grid shrink-0 gap-2 border-t border-outline-variant/60 p-3 md:grid-cols-[minmax(0,1fr)_19.5rem] md:items-center">
+            {previews.length > 0 && amount !== '' && (
+              <ul aria-label="Result" className="custom-scrollbar max-h-28 space-y-1 overflow-y-auto text-sm">
+                {previews.map(({ target, result }) => {
+                  const notes = describeResult(target, result, mode, damageType);
+                  return (
+                    <li key={target.id} className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="font-semibold">{nameOf(target)}</span>
+                      <span className="font-headline font-bold tabular-nums">
+                        {target.hp.current} → <span className={TONE_TEXT[hpTone(result.updated)]}>{result.updated.hp.current}</span>
+                        {mode === 'temp' && <span className="text-sky-300"> · temp {result.updated.tempHp ?? 0}</span>}
+                      </span>
+                      {mode === 'heal' && value > 0 && !result.changed && <span className="text-xs text-on-surface-variant">Already at full HP</span>}
+                      {notes.length > 0 && <span className="text-xs text-on-surface-variant">{notes.join(' · ')}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            <button
+              type="button"
+              onClick={apply}
+              disabled={!canApply}
+              className={cn(
+                'min-h-12 rounded-xl px-4 font-headline text-base font-bold transition-colors disabled:cursor-not-allowed disabled:bg-surface-container-high disabled:text-on-surface-variant md:col-start-2',
+                MODE_STYLE[mode].apply,
+              )}
+            >
+              {applyLabel}
+            </button>
+          </footer>
         </div>
       )}
     </dialog>

@@ -15,7 +15,6 @@ import { EncounterVault } from './EncounterVault';
 import { MonsterTraitRepair } from './MonsterTraitRepair';
 import { ImportScreen } from './ImportScreen';
 import { PlayerView } from './PlayerView';
-import { DmStickyNote } from './DmStickyNote';
 import { MonsterLibrary } from './MonsterLibrary';
 import { HueSettingsPanel } from './HueSettingsPanel';
 import { HueEncounterControl } from './HueEncounterControl';
@@ -933,14 +932,6 @@ export const MainContent: React.FC<MainContentProps> = ({
           exit={{ opacity: 0, y: -20 }}
           className="space-y-4"
         >
-          {optionalFeatures.dmNotes && activeTab === 'encounters' && currentEncounterId && encounterNotes && onUpdateNotes && (
-            <DmStickyNote
-              encounterId={currentEncounterId}
-              value={encounterNotes.general}
-              onChange={value => onUpdateNotes({ ...encounterNotes, general: value })}
-              combatActive={isEncounterActive}
-            />
-          )}
           {activeTab === 'encounters' && !currentEncounterId && (
             <EncounterVault
               encounters={savedEncounters}

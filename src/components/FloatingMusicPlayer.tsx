@@ -141,7 +141,9 @@ export const FloatingMusicPlayer: React.FC<FloatingMusicPlayerProps> = ({ youtub
         >
           <div className="flex items-center gap-2 min-w-0">
             {!docked && <GripHorizontal className="w-3.5 h-3.5 text-outline shrink-0" />}
-            <span className="text-[10px] uppercase tracking-wider text-outline font-bold truncate">Ambient Music</span>
+            <span className="truncate text-[10px] font-bold uppercase tracking-wider text-outline">
+              <span className={docked ? 'hidden min-[500px]:inline' : undefined}>Ambient </span>Music
+            </span>
             {collapsed && <span className={`w-2 h-2 rounded-full shrink-0 ${isPaused ? 'bg-outline' : 'bg-emerald-400 animate-pulse'}`} />}
           </div>
           <button onClick={onTogglePause} onPointerDown={e => e.stopPropagation()} className="text-outline hover:text-on-surface p-1" aria-label={isPaused ? 'Play ambient music' : 'Pause ambient music'} title={isPaused ? 'Play' : 'Pause'}>
@@ -153,7 +155,7 @@ export const FloatingMusicPlayer: React.FC<FloatingMusicPlayerProps> = ({ youtub
           <button
             onClick={() => setCollapsed(v => !v)}
             onPointerDown={e => e.stopPropagation()}
-            className="text-outline hover:text-on-surface text-xs ml-4 px-1"
+            className={`px-1 text-xs text-outline hover:text-on-surface ${docked ? '' : 'ml-4'}`}
             title={collapsed ? 'Expand' : 'Minimize'}
           >
             {collapsed ? '▢' : '—'}

@@ -40,81 +40,82 @@ export const DmStickyNote: React.FC<DmStickyNoteProps> = ({ encounterId, value, 
     localStorage.setItem(`dm-sticky-position-${encounterId}`, JSON.stringify(position));
   }, [encounterId, position]);
 
-  const pill = 'fixed left-4 lg:left-20 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex min-h-11 items-center gap-2 rounded-full border border-amber-400/40 bg-surface-container-highest px-4 text-sm font-semibold text-on-surface shadow-lg hover:bg-surface-container-high';
-
-  if (closed) {
-    return (
-      <button
-        type="button"
-        onClick={() => { setClosed(false); setCollapsed(false); localStorage.removeItem(`dm-sticky-closed-${encounterId}`); }}
-        className={pill}
-      >
-        <StickyNote className="size-4 text-amber-300" aria-hidden="true" /> DM note
-      </button>
-    );
-  }
-
-  if (collapsed) {
-    return (
-      <button type="button" onClick={() => setCollapsed(false)} className={pill} aria-label="Open DM note">
-        <StickyNote className="size-4 text-amber-300" aria-hidden="true" />
-        DM note
-        {value.trim() && <span className="size-2 rounded-full bg-amber-300" aria-label="has text" />}
-      </button>
-    );
-  }
-
+  const isExpanded = !closed && !collapsed;
   const headerButton = 'grid min-h-11 min-w-11 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface';
 
   return (
-    <section className="fixed z-50 flex h-56 w-72 min-h-24 min-w-60 resize flex-col overflow-auto rounded-xl border border-amber-400/40 bg-surface-container-highest text-on-surface shadow-2xl" style={{ left: position.x, top: position.y }} aria-label="DM sticky note">
-      <div
-        className="flex cursor-move touch-none items-center gap-2 border-b border-outline-variant pl-3"
-        onPointerDown={event => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { x: event.clientX - position.x, y: event.clientY - position.y };
+    <div className="relative shrink-0 px-2 py-1">
+      <button
+        type="button"
+        aria-expanded={isExpanded}
+        onClick={() => {
+          if (closed) {
+            setClosed(false);
+            localStorage.removeItem(`dm-sticky-closed-${encounterId}`);
+          }
+          setCollapsed(isExpanded);
         }}
-        onPointerMove={event => {
-          if (!drag.current) return;
-          setPosition({
-            x: Math.max(8, Math.min(window.innerWidth - 296, event.clientX - drag.current.x)),
-            y: Math.max(56, Math.min(window.innerHeight - 56, event.clientY - drag.current.y)),
-          });
-        }}
-        onPointerUp={() => { drag.current = null; }}
-        onPointerCancel={() => { drag.current = null; }}
+        className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-on-surface hover:bg-surface-container-high"
       >
-        <Grip className="size-4 text-on-surface-variant" aria-hidden="true" />
-        <StickyNote className="size-4 text-amber-300" aria-hidden="true" />
-        <span className="flex-1 text-[11px] font-bold uppercase tracking-[0.1em] text-amber-200">DM note</span>
-        <button
-          type="button"
-          onPointerDown={event => event.stopPropagation()}
-          onClick={() => setCollapsed(true)}
-          className={headerButton}
-          aria-label="Minimize note"
-          title="Minimize note"
+        <StickyNote className="size-4 text-amber-300" aria-hidden="true" /> DM note
+        {value.trim() && <span className="size-2 rounded-full bg-amber-300" aria-label="has text" />}
+      </button>
+      {isExpanded && (
+        <section
+          className={`z-50 flex h-56 max-h-[50dvh] w-72 max-w-[calc(100vw-1rem)] flex-col overflow-auto rounded-xl border border-amber-400/40 bg-surface-container-highest text-on-surface shadow-2xl ${combatActive ? 'absolute bottom-full left-2 mb-1' : 'fixed min-h-24 min-w-60 resize'}`}
+          style={combatActive ? undefined : { left: position.x, top: position.y }}
+          aria-label="DM sticky note"
         >
-          <Minus className="size-4" />
-        </button>
-        <button
-          type="button"
-          onPointerDown={event => event.stopPropagation()}
-          onClick={() => { setClosed(true); localStorage.setItem(`dm-sticky-closed-${encounterId}`, 'true'); }}
-          className={headerButton}
-          aria-label="Close note"
-          title="Close note"
-        >
-          <X className="size-4" />
-        </button>
-      </div>
-      <textarea
-        value={value}
-        onChange={event => onChange(event.target.value)}
-        placeholder="Write a tip, reminder, or scene cue..."
-        className="min-h-10 w-full flex-1 resize-none bg-surface-container-lowest/60 p-3 text-sm leading-relaxed text-on-surface outline-none placeholder:text-on-surface-variant/80"
-        aria-label="DM note text"
-      />
-    </section>
+          <div
+            className={`flex items-center gap-2 border-b border-outline-variant pl-3 ${combatActive ? '' : 'cursor-move touch-none'}`}
+            onPointerDown={event => {
+              if (combatActive) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              drag.current = { x: event.clientX - position.x, y: event.clientY - position.y };
+            }}
+            onPointerMove={event => {
+              if (!drag.current) return;
+              setPosition({
+                x: Math.max(8, Math.min(window.innerWidth - 296, event.clientX - drag.current.x)),
+                y: Math.max(56, Math.min(window.innerHeight - 56, event.clientY - drag.current.y)),
+              });
+            }}
+            onPointerUp={() => { drag.current = null; }}
+            onPointerCancel={() => { drag.current = null; }}
+          >
+            {!combatActive && <Grip className="size-4 text-on-surface-variant" aria-hidden="true" />}
+            <StickyNote className="size-4 text-amber-300" aria-hidden="true" />
+            <span className="flex-1 text-[11px] font-bold uppercase tracking-[0.1em] text-amber-200">DM note</span>
+            <button
+              type="button"
+              onPointerDown={event => event.stopPropagation()}
+              onClick={() => setCollapsed(true)}
+              className={headerButton}
+              aria-label="Minimize note"
+              title="Minimize note"
+            >
+              <Minus className="size-4" />
+            </button>
+            <button
+              type="button"
+              onPointerDown={event => event.stopPropagation()}
+              onClick={() => { setClosed(true); localStorage.setItem(`dm-sticky-closed-${encounterId}`, 'true'); }}
+              className={headerButton}
+              aria-label="Close note"
+              title="Close note"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          <textarea
+            value={value}
+            onChange={event => onChange(event.target.value)}
+            placeholder="Write a tip, reminder, or scene cue..."
+            className="min-h-10 w-full flex-1 resize-none bg-surface-container-lowest/60 p-3 text-sm leading-relaxed text-on-surface outline-none placeholder:text-on-surface-variant/80"
+            aria-label="DM note text"
+          />
+        </section>
+      )}
+    </div>
   );
 };

@@ -96,21 +96,27 @@ export function TurnCommandCenter({
   const dismiss = (id: string) => setAcknowledgedIds(prev => new Set([...prev, id]));
 
   const tone = hpTone(activeCombatant);
-  const dying = activeCombatant.type === 'player' && activeCombatant.hp.current <= 0 && activeCombatant.deathSaves && !activeCombatant.deathSaves.stable;
+  const dying = activeCombatant.type === 'player' && activeCombatant.hp.current <= 0 && activeCombatant.deathSaves && !activeCombatant.deathSaves.stable && !activeCombatant.tags.includes('dead');
   const listedActions = dying ? [] : actions;
   const showBottomRow = !pinned && (listedActions.length > 0 || reminders.length > 0 || visibleLedgerItems.length > 0);
-  const iconButton = cn('inline-flex items-center justify-center rounded-xl border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary', pinned ? 'min-h-11 min-w-11 px-3' : 'min-h-12 min-w-12 px-4');
+  const iconButton = 'inline-flex min-h-11 min-w-11 flex-1 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary @min-[44rem]/turn:flex-none @min-[44rem]/turn:px-3';
+  const onDeck = nextCombatant && nextCombatant.id !== activeCombatant.id && (
+    <div className="flex min-w-0 items-baseline gap-2 text-xs @min-[44rem]/turn:max-w-44 @min-[44rem]/turn:flex-col @min-[44rem]/turn:gap-0">
+      <span className="shrink-0 font-semibold text-on-surface-variant">On deck</span>
+      <span className="min-w-0 break-words font-bold text-on-surface">{nameOf(nextCombatant)}</span>
+    </div>
+  );
   const hpButtons = onOpenHpPad && (
-    <div className={cn('flex gap-2', pinned ? 'shrink-0' : 'w-full sm:w-auto')}>
-      <button type="button" onClick={() => onOpenHpPad('damage')} aria-label="Damage" title="Damage" className={cn(iconButton, 'flex-1 border-red-400/50 bg-red-400/15 text-red-200 hover:bg-red-400/25 sm:flex-none')}>
-        <Swords className="size-5" aria-hidden="true" />
+    <div className="flex flex-wrap gap-2">
+      <button type="button" onClick={() => onOpenHpPad('damage')} className={cn(iconButton, 'border-red-400/50 bg-red-400/15 text-red-200 hover:bg-red-400/25')}>
+        <Swords className="size-4 shrink-0" aria-hidden="true" /> Damage
       </button>
-      <button type="button" onClick={() => onOpenHpPad('heal')} aria-label="Heal" title="Heal" className={cn(iconButton, 'flex-1 border-emerald-400/50 bg-emerald-400/10 text-emerald-200 hover:bg-emerald-400/20 sm:flex-none')}>
-        <Heart className="size-5" aria-hidden="true" />
+      <button type="button" onClick={() => onOpenHpPad('heal')} className={cn(iconButton, 'border-emerald-400/50 bg-emerald-400/10 text-emerald-200 hover:bg-emerald-400/20')}>
+        <Heart className="size-4 shrink-0" aria-hidden="true" /> Heal
       </button>
       {onOpenSpells && !!activeCombatant.spells?.length && (
-        <button type="button" onClick={onOpenSpells} aria-label="Spells" title="Spells" className={cn(iconButton, 'flex-1 border-violet-400/50 bg-violet-400/10 text-violet-200 hover:bg-violet-400/20 sm:flex-none')}>
-          <Sparkles className="size-5" aria-hidden="true" />
+        <button type="button" onClick={onOpenSpells} className={cn(iconButton, 'border-violet-400/50 bg-violet-400/10 text-violet-200 hover:bg-violet-400/20')}>
+          <Sparkles className="size-4 shrink-0" aria-hidden="true" /> Spells
         </button>
       )}
     </div>
@@ -124,58 +130,55 @@ export function TurnCommandCenter({
       // Sit 1px above the scroll area's padding edge (p-2 = 8px): it covers the padding gap and
       // lets the observer see the panel as pinned (not fully visible) while it is stuck.
       style={{ top: -9 }}
-      className={cn('sticky z-20 mb-3 rounded-2xl border border-outline-variant bg-surface-container-low p-3 transition-shadow', pinned && 'py-2 shadow-lg shadow-black/40')}
+      className={cn('@container/turn sticky z-20 mb-3 rounded-2xl border border-outline-variant bg-surface-container-low p-3 transition-shadow', pinned && 'py-2 shadow-lg shadow-black/40')}
     >
       {pinned ? (
-        <div className="flex items-center gap-3">
-          <AvatarImg src={activeCombatant.avatar} name={activeCombatant.name} className="size-8 shrink-0 rounded-full ring-2 ring-primary text-xs" />
-          <p className="flex min-w-0 flex-1 items-baseline gap-3 font-headline text-on-surface">
-            <span className="min-w-0 truncate text-base font-bold">{nameOf(activeCombatant)}</span>
-            <span className="shrink-0 tabular-nums">
-              <span className={cn('text-lg font-black', TONE_TEXT[tone])}>{activeCombatant.hp.current}</span>
-              <span className="text-sm text-on-surface-variant"> / {activeCombatant.hp.max}</span>
-            </span>
-            <span className="shrink-0 text-sm font-bold tabular-nums text-on-surface-variant">AC {activeCombatant.ac}</span>
-          </p>
+        <div className="grid items-center gap-x-4 gap-y-2 @min-[44rem]/turn:grid-flow-col @min-[44rem]/turn:auto-cols-auto">
+          <div className="flex min-w-0 items-center gap-2">
+            <AvatarImg src={activeCombatant.avatar} name={activeCombatant.name} className="size-8 shrink-0 rounded-full ring-2 ring-primary text-xs" />
+            <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 font-headline text-on-surface">
+              <span className="min-w-0 break-words text-base font-bold">{nameOf(activeCombatant)}</span>
+              <span className="shrink-0 tabular-nums">
+                <span className={cn('text-lg font-black', TONE_TEXT[tone])}>{activeCombatant.hp.current}</span>
+                <span className="text-sm text-on-surface-variant"> / {activeCombatant.hp.max} HP</span>
+              </span>
+              <span className="shrink-0 text-sm font-bold tabular-nums text-on-surface-variant">AC {activeCombatant.ac}</span>
+            </p>
+          </div>
+          {onDeck}
           {hpButtons}
         </div>
       ) : (
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <AvatarImg src={activeCombatant.avatar} name={activeCombatant.name} className="size-12 shrink-0 rounded-full ring-2 ring-primary ring-offset-2 ring-offset-surface-container-low text-sm" />
-          <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">
-              Round {currentRound} · <span className="text-primary">Active turn</span>
-            </p>
-            <p className="truncate font-headline text-lg font-bold leading-tight text-on-surface">{nameOf(activeCombatant)}</p>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-on-surface-variant">
-              <span className="inline-flex items-baseline gap-1">
-                <span className={cn('font-headline text-xl font-black leading-none tabular-nums', TONE_TEXT[tone])}>{activeCombatant.hp.current}</span>
-                <span className="tabular-nums">/ {activeCombatant.hp.max} HP</span>
-              </span>
-              <span className="inline-flex items-baseline gap-1"><Shield className="size-3.5 self-center" aria-hidden="true" /><span className="font-headline text-base font-black tabular-nums text-on-surface">{activeCombatant.ac}</span> AC</span>
-              {(activeCombatant.tempHp ?? 0) > 0 && <span className="font-bold tabular-nums text-sky-300">+{activeCombatant.tempHp} temp HP</span>}
-              {activeCombatant.conditions.map(conditionId => {
-                const conditionName = CONDITIONS.find(condition => condition.id === conditionId)?.name ?? conditionId;
-                return (
-                  <span key={conditionId} className={cn('rounded-md border px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide', CONDITION_TONE_CLASS[conditionTone(conditionId)])}>
-                    {conditionName}
-                  </span>
-                );
-              })}
+        <div className="grid items-center gap-x-4 gap-y-3 @min-[44rem]/turn:grid-flow-col @min-[44rem]/turn:auto-cols-auto">
+          <div className="flex min-w-0 items-center gap-3">
+            <AvatarImg src={activeCombatant.avatar} name={activeCombatant.name} className="size-12 shrink-0 rounded-full ring-2 ring-primary ring-offset-2 ring-offset-surface-container-low text-sm" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-on-surface-variant">
+                Round {currentRound} · <span className="text-primary">Active turn</span>
+              </p>
+              <p className="break-words font-headline text-lg font-bold leading-tight text-on-surface">{nameOf(activeCombatant)}</p>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-on-surface-variant">
+                <span className="inline-flex items-baseline gap-1">
+                  <span className={cn('font-headline text-xl font-black leading-none tabular-nums', TONE_TEXT[tone])}>{activeCombatant.hp.current}</span>
+                  <span className="tabular-nums">/ {activeCombatant.hp.max} HP</span>
+                </span>
+                <span className="inline-flex items-baseline gap-1"><Shield className="size-3.5 self-center" aria-hidden="true" /><span className="font-headline text-base font-black tabular-nums text-on-surface">{activeCombatant.ac}</span> AC</span>
+                {(activeCombatant.tempHp ?? 0) > 0 && <span className="font-bold tabular-nums text-sky-300">+{activeCombatant.tempHp} temp HP</span>}
+                {activeCombatant.conditions.map(conditionId => {
+                  const conditionName = CONDITIONS.find(condition => condition.id === conditionId)?.name ?? conditionId;
+                  return (
+                    <span key={conditionId} className={cn('rounded-md border px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide', CONDITION_TONE_CLASS[conditionTone(conditionId)])}>
+                      {conditionName}
+                    </span>
+                  );
+                })}
+              </div>
             </div>
           </div>
+
+          {onDeck}
+          {hpButtons}
         </div>
-
-        {nextCombatant && nextCombatant.id !== activeCombatant.id && (
-          <div className="hidden min-w-0 max-w-40 border-l border-outline-variant pl-3 sm:block">
-            <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">On deck</p>
-            <p className="truncate text-sm font-bold text-on-surface">{nameOf(nextCombatant)}</p>
-          </div>
-        )}
-
-        {hpButtons}
-      </div>
       )}
 
       {dying && onUpdateCombatant && (

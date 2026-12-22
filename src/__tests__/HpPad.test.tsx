@@ -70,8 +70,22 @@ describe('HpPad', () => {
     const hurt = [make('a', 'Ana', { hp: { current: 5, max: 20 } }), make('b', 'Bo', { hp: { current: 1, max: 20 } })];
     const { onUpdate } = renderPad({ combatants: hurt, initialTargetIds: ['a', 'b'], initialMode: 'heal' });
     press('4');
-    fireEvent.click(screen.getByRole('button', { name: 'Heal 2 targets 4' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Heal 2 targets for 4 HP' }));
     expect(onUpdate).toHaveBeenCalledTimes(2);
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'b', hp: { current: 5, max: 20 } }), undefined);
+  });
+
+  it('keeps the healing recipient visible and lets the DM change it before applying', () => {
+    const hurt = make('a', 'Ana', { type: 'player', hp: { current: 5, max: 20 } });
+    const { onUpdate } = renderPad({ combatants: [goblin, hurt], initialTargetIds: ['g'], initialMode: 'heal' });
+    expect(screen.getByText('Goblin')).toBeInTheDocument();
+    press('4');
+    expect(screen.getByRole('button', { name: 'Heal Goblin for 4 HP' })).toBeDisabled();
+    expect(screen.getByText('Already at full HP')).toBeInTheDocument();
+    press('Change target');
+    fireEvent.click(screen.getByRole('button', { name: /Ana/ }));
+    press('Heal Ana for 4 HP');
+    expect(onUpdate).toHaveBeenCalledOnce();
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', hp: { current: 9, max: 20 } }), undefined);
   });
 });

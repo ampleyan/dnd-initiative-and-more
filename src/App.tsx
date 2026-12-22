@@ -36,6 +36,7 @@ import { Combatant, Encounter, Player, Sound, EncounterNotes, CampaignImportInpu
 import { api } from './api/client';
 import { SessionBoard } from './components/SessionBoard';
 import { FloatingMusicPlayer } from './components/FloatingMusicPlayer';
+import { DmStickyNote } from './components/DmStickyNote';
 import { type OptionalFeatures } from './components/FeaturesSettings';
 import { useRouterSync } from './hooks/useRouterSync';
 import { useActionExecution } from './hooks/useActionExecution';
@@ -466,6 +467,7 @@ export default function App() {
   });
 
   const isDashboard = Boolean(useMatch('/dashboard'));
+  const isEncountersScreen = Boolean(useMatch('/encounters/*'));
   const isImportScreen = Boolean(useMatch('/import'));
   const isSoundboardScreen = Boolean(useMatch('/soundboard'));
   const isCampaignDetail = Boolean(useMatch('/campaigns/:campaignId'));
@@ -736,6 +738,12 @@ export default function App() {
     />
   );
 
+  const dyingCombatants = sortedCombatants.filter(combatant =>
+    combatant.type === 'player' && combatant.hp.current <= 0
+    && combatant.deathSaves && !combatant.deathSaves.stable && !combatant.tags.includes('dead'));
+  const dmNoteEncounterId = optionalFeatures.dmNotes && isEncountersScreen ? currentEncounterId : null;
+  const showAmbientMusic = optionalFeatures.ambientMusic && youtubeId && !isPlayerView && !isMusicClosed;
+
   return (
     <AppShell
       inert={isEncounterCreatorOpen}
@@ -799,8 +807,8 @@ export default function App() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
-              <div className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-3" aria-label={`Round ${currentRound}`}>
-                <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant">Round</span>
+              <div className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-outline-variant bg-surface-container px-1.5 min-[375px]:gap-2 min-[375px]:px-3" aria-label={`Round ${currentRound}`}>
+                <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-on-surface-variant max-[374px]:sr-only">Round</span>
                 <span className="font-headline text-lg font-black tabular-nums leading-none text-primary">{currentRound}</span>
               </div>
               {sortedCombatants.length > 0 && (
@@ -811,29 +819,6 @@ export default function App() {
               <span className="hidden min-w-0 shrink-[3] truncate font-headline text-base font-bold text-on-surface xl:inline">
                 {activeCombatant ? (displayNames.get(activeCombatant.id) ?? activeCombatant.name) : encounterName}
               </span>
-              {(() => {
-                const dying = sortedCombatants.filter(c => c.type === 'player' && c.hp.current <= 0 && c.deathSaves && !c.deathSaves.stable && !c.tags.includes('dead'));
-                if (dying.length === 0) return null;
-                const first = dying[0];
-                return (
-                  <button
-                    type="button"
-                    onClick={() => document.querySelector(`[data-combatant-id="${CSS.escape(first.id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
-                    className="flex min-h-11 min-w-0 max-w-72 shrink items-center gap-1.5 rounded-xl border border-red-400/50 bg-red-400/15 px-3 text-xs font-bold text-red-200 hover:bg-red-400/25"
-                    title="Dying: tap to show the row"
-                  >
-                    <HeartCrack className="size-4 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{dying.length === 1 ? <>{displayNames.get(first.id) ?? first.name}<span className="hidden xl:inline"> is dying</span></> : `${dying.length} dying`}</span>
-                    {dying.length === 1 && (
-                      <span className="flex shrink-0 items-center gap-1" role="img" aria-label={`${first.deathSaves!.successes} saved, ${first.deathSaves!.failures} failed`}>
-                        {[0, 1, 2].map(i => <span key={`s${i}`} className={cn('size-2 rounded-full border border-emerald-400', i < first.deathSaves!.successes && 'bg-emerald-400')} />)}
-                        <span className="w-1" />
-                        {[0, 1, 2].map(i => <span key={`f${i}`} className={cn('size-2 rounded-full border border-red-400', i < first.deathSaves!.failures && 'bg-red-400')} />)}
-                      </span>
-                    )}
-                  </button>
-                );
-              })()}
             </div>
             <div className="flex items-center gap-1 sm:gap-2 shrink-0">
               {unsyncedCount > 0 && (
@@ -931,11 +916,28 @@ export default function App() {
                 onClick={handleNextTurn}
                 aria-label="Next turn"
                 title="Next turn (Space)"
-                className="flex min-h-12 items-center gap-1 px-3 sm:gap-2 sm:px-5 bg-primary hover:bg-primary/85 text-on-primary rounded-xl font-headline font-bold text-base transition-colors"
+                className="flex min-h-12 items-center gap-1 px-2 min-[375px]:px-3 sm:gap-2 sm:px-5 bg-primary hover:bg-primary/85 text-on-primary rounded-xl font-headline font-bold text-base transition-colors"
               >
                 Next <ChevronRight className="w-5 h-5" />
               </button>
             </div>
+          </div>
+        )}
+
+        {isEncounterActive && !isPlayerView && !isDashboard && dyingCombatants.length > 0 && (
+          <div className="relative z-30 flex max-h-28 shrink-0 flex-wrap gap-2 overflow-y-auto border-b border-outline-variant bg-surface-container-lowest px-2 py-1 sm:px-4">
+            {dyingCombatants.map(combatant => (
+              <button
+                key={combatant.id}
+                type="button"
+                onClick={() => document.querySelector(`[data-combatant-id="${CSS.escape(combatant.id)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
+                className="flex min-h-11 items-center gap-2 rounded-xl border border-red-400/50 bg-red-400/15 px-3 text-left text-xs font-bold text-red-200 hover:bg-red-400/25"
+              >
+                <HeartCrack className="size-4 shrink-0" aria-hidden="true" />
+                <span>{displayNames.get(combatant.id) ?? combatant.name} is dying</span>
+                <span className="shrink-0">{combatant.deathSaves!.successes} saved · {combatant.deathSaves!.failures} failed</span>
+              </button>
+            ))}
           </div>
         )}
 
@@ -1065,8 +1067,23 @@ export default function App() {
           }}
         />
 
-        {/* Ambient audio stays outside the encounter scroll area. */}
-        {optionalFeatures.ambientMusic && youtubeId && !isPlayerView && !isMusicClosed && <FloatingMusicPlayer docked={activeTab === 'encounters'} youtubeId={youtubeId} isPaused={isMusicPaused} onTogglePause={() => setIsMusicPaused(paused => !paused)} onClose={() => { setIsMusicClosed(true); setIsMusicPaused(true); }} />}
+        {!isPlayerView && (dmNoteEncounterId || showAmbientMusic) && (
+          <div className={cn("relative z-30 flex shrink-0 flex-wrap items-end justify-between bg-surface-container-low", isEncountersScreen && "pb-[env(safe-area-inset-bottom)]")}>
+            {dmNoteEncounterId && (
+              <DmStickyNote
+                encounterId={dmNoteEncounterId}
+                value={encounterNotes.general}
+                onChange={value => handleUpdateNotes({ ...encounterNotes, general: value })}
+                combatActive={isEncounterActive}
+              />
+            )}
+            {showAmbientMusic && (
+              <div className={isEncountersScreen ? 'min-w-0 flex-1 basis-56' : 'contents'}>
+                <FloatingMusicPlayer docked={isEncountersScreen} youtubeId={youtubeId} isPaused={isMusicPaused} onTogglePause={() => setIsMusicPaused(paused => !paused)} onClose={() => { setIsMusicClosed(true); setIsMusicPaused(true); }} />
+              </div>
+            )}
+          </div>
+        )}
       </main>
       </>}
       afterMain={<>

@@ -110,7 +110,9 @@ export function applyHpChange(c: Combatant, mode: HpChangeMode, amount: number, 
 
   if (mode === 'heal') {
     if (value === 0) return unchanged;
-    return { ...unchanged, updated: applyHeal(c, value), changed: true };
+    const updated = applyHeal(c, value);
+    const changed = updated.hp.current !== c.hp.current || updated.deathSaves !== c.deathSaves || updated.tags !== c.tags;
+    return { ...unchanged, updated, changed };
   }
 
   if (mode === 'temp') {
